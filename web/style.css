@@ -2072,3 +2072,39 @@ html:not([data-device="duo"]) { --duo-cutout-w: 0px; --duo-cutout-h: 0px; }
   @keyframes vote-stage-light { 0% { opacity: 0; background-position: 110% 40%, 0 0; } 15% { opacity: 1; } 70% { opacity: 1; background-position: 18% 40%, 0 0; } 100% { opacity: 0; background-position: 30% 40%, 0 0; } }
   @keyframes vote-lead-lit { 0%, 55% { box-shadow: 0 0 0 0 rgba(143, 90, 40, 0); } 75% { box-shadow: 0 0 0 .6cqh rgba(143, 90, 40, .28); } 100% { box-shadow: 0 0 0 0 rgba(143, 90, 40, 0); } }
 }
+
+/* Phase 1 polish (2026-12-05) — one primary action, Arabic-styled menus, a designed loading state. */
+/* 1) Lecturer console: "التالية" is the only filled key; the return-to-slide key stays first and visible but quiet. */
+.presenter .controls .emergency {
+  background: rgba(226, 178, 92, .10); color: var(--brass); border: 1px solid rgba(226, 178, 92, .6);
+  box-shadow: none; font-weight: 700;
+}
+.presenter .controls .emergency:hover { background: rgba(226, 178, 92, .2); color: var(--brass); }
+.presenter .controls .direct-slide { background: transparent; border-color: var(--hair); color: var(--ink); }
+
+/* 2) Menus: drop the raw browser chrome; one chevron on the reading-end side, same voice everywhere. */
+select {
+  -webkit-appearance: none; appearance: none; font: inherit; color: var(--ink); cursor: pointer;
+  background-color: var(--canvas); border: 1px solid var(--hair); border-radius: 10px;
+  padding-block: .35rem; padding-inline: .7rem 2rem; min-height: 40px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a919c' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-size: 1rem; background-position: left .65rem center;
+}
+select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.presenter select { background-color: rgba(238, 243, 241, .05); padding-inline-end: 2rem; }
+.presenter select option, .presenter select optgroup { background: #10191c; color: #eef3f1; }
+
+/* 3) Loading: a centred, breathing mark instead of a bare line of text. */
+.loading {
+  min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 1rem;
+  padding: 2rem; color: var(--soft); font-size: .95rem;
+}
+.loading::before {
+  content: ""; width: 44px; height: 44px; border-radius: 50%;
+  border: 3px solid var(--hair); border-top-color: var(--accent);
+  animation: alfa-spin .9s linear infinite;
+}
+@keyframes alfa-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .loading::before { animation: none; border-color: var(--accent); opacity: .5; } }
+/* Long lecturer notes scroll inside their box instead of running over the drawers below. */
+.presenter .side .notes { overflow-y: auto; overscroll-behavior: contain; }
