@@ -982,11 +982,6 @@ body main.vote + section.vote ~ section.vote { border-top: 0; margin-top: 0; pad
 
 /* Console form controls follow the palette. */
 .presenter input[type="checkbox"], .presenter input[type="radio"] { accent-color: var(--jade); }
-.presenter input[type="file"]::file-selector-button {
-  font: inherit; font-weight: 600; margin-inline-end: .7rem; padding: .35rem .8rem; min-height: 36px; cursor: pointer;
-  color: var(--ink); background: rgba(238, 243, 241, .08); border: 1px solid var(--hair); border-radius: 10px;
-}
-.presenter input[type="file"]::file-selector-button:hover { background: rgba(238, 243, 241, .14); }
 
 /* Vote console: the session code is the one thing the lecturer reads aloud, so it leads; the link is quiet and left-to-right. */
 .admin #session-line { font-size: 1.15rem; font-weight: 700; color: var(--ink); margin: .5rem 0 .2rem; font-variant-numeric: tabular-nums; }
@@ -1409,14 +1404,6 @@ html:has(.notes-view), body:has(.notes-view) { background: #0c171b; }
 .nv-side #nv-current { border: 2px solid var(--jade); box-shadow: 0 0 0 3px rgba(95, 208, 180, .16), 0 10px 26px rgba(0, 0, 0, .45); }
 .nv-side #nv-next { border-style: dashed; border-color: rgba(226, 178, 92, .55); }
 @media (max-width: 640px) { .nv-side { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .8rem; align-items: start; } .nv-side .label { grid-row: 1; } .nv-side img { grid-row: 2; } }
-
-/* ---- File pickers: a real key instead of the browser's grey default ---- */
-.import-panel input[type=file] { padding: .35rem; cursor: pointer; color: var(--soft); }
-.import-panel input[type=file]::file-selector-button {
-  font: inherit; font-weight: 700; color: var(--ink); background: var(--wash);
-  border: 1px solid var(--hair); border-radius: 9px; padding: .45rem .9rem; margin-inline-end: .7rem; cursor: pointer;
-}
-.import-panel input[type=file]:hover::file-selector-button { border-color: var(--accent); }
 
 /* ---- First run (no lecture yet): a calm, centred welcome with one clear action ---- */
 body:has(.app > .import-panel) {
@@ -2108,3 +2095,25 @@ select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .loading::before { animation: none; border-color: var(--accent); opacity: .5; } }
 /* Long lecturer notes scroll inside their box instead of running over the drawers below. */
 .presenter .side .notes { overflow-y: auto; overscroll-behavior: contain; }
+
+/* ---- Arabic file key: keep the native picker and its accessible focus ---- */
+.file-field {
+  position: relative; display: flex; align-items: center; gap: .7rem; min-width: 0; width: 100%;
+  min-height: 52px; padding: .35rem .5rem; color: var(--ink); background: var(--canvas);
+  border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease-out);
+}
+.file-field:hover { border-color: var(--accent); }
+.file-field:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.file-field__action {
+  display: inline-flex; flex: none; align-items: center; gap: .45rem; min-height: 40px; padding: .35rem .8rem;
+  color: var(--ink); background: var(--wash); border: 1px solid var(--hair); border-radius: 9px; font-weight: 700;
+}
+.file-field__action::before { content: ""; width: 1rem; height: 1rem; background: var(--t-upload) center / contain no-repeat; }
+.file-field__name { min-width: 0; color: var(--soft); line-height: 1.5; overflow-wrap: anywhere; }
+.file-field input[type="file"] {
+  position: absolute; inset: 0; width: 100%; max-width: 100%; height: 100%; min-height: 0; padding: 0;
+  border: 0; opacity: 0; cursor: pointer;
+}
+@media (pointer: coarse) { .file-field { min-height: 56px; } }
+@media (prefers-reduced-motion: reduce) { .file-field { transition: none; } }

@@ -17,6 +17,22 @@ export function mountImportPanel(mount, { empty = false } = {}) {
   file.type = "file";
   file.accept = ".pptx,.pdf,.key,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation";
   file.setAttribute("aria-label", "ملف PowerPoint أو PDF أو Keynote");
+  const fileField = document.createElement("label");
+  fileField.className = "file-field";
+  const fileAction = Object.assign(document.createElement("span"), {
+    className: "file-field__action",
+    textContent: "اختر ملفاً",
+  });
+  const fileName = Object.assign(document.createElement("span"), {
+    className: "file-field__name",
+    textContent: "لم يُحدّد ملف بعد",
+  });
+  fileName.dir = "auto";
+  fileName.setAttribute("aria-live", "polite");
+  fileField.append(fileAction, fileName, file);
+  file.addEventListener("change", () => {
+    fileName.textContent = file.files?.[0]?.name || "لم يُحدّد ملف بعد";
+  });
   const actions = document.createElement("div");
   actions.className = "import-actions";
   const check = document.createElement("button");
@@ -31,7 +47,7 @@ export function mountImportPanel(mount, { empty = false } = {}) {
   report.className = "import-report";
   report.setAttribute("role", "status");
   report.textContent = "على Mac، PowerPoint يحافظ على تنسيق الشرائح وخطوطها بدقة أعلى. قد يطلب macOS السماح له بمجلد ALFA مرة واحدة. PDF صفحات ثابتة بلا حركة أو فيديو. Keynote: يُفضّل تصديره إلى PowerPoint.";
-  form.append(secret, file, actions, report);
+  form.append(secret, fileField, actions, report);
   root.append(form);
   mount.append(root);
   const token = () => secret.value.trim() ||
