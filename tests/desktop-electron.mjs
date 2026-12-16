@@ -48,6 +48,9 @@ try {
   await consoleWin.waitForFunction(() => document.getElementById("director-status").textContent.includes("لا توجد شاشة ثانية"), null, { timeout: 5000 });
   check("with one screen, Start show explains and opens nothing", !app.windows().some((w) => w.url().includes("#audience")));
 
+  check("the explanation is in the middle of the page, not in a drawer", await consoleWin.isVisible("#show-notice"));
+  await consoleWin.click("#show-notice button:not(.primary)");
+
   // Two screens (projector to the left, negative coordinates): Start show places the projector window there.
   await app.evaluate(() => { globalThis.__alfaFakeDisplays = [globalThis.__alfaFakeDisplays[0], { id: 2, internal: false, scaleFactor: 1, bounds: { x: -1920, y: 0, width: 1920, height: 1080 }, workArea: { x: -1920, y: 0, width: 1920, height: 1080 } }]; });
   await consoleWin.click("#open-audience");
@@ -71,6 +74,25 @@ try {
     }
     check("the native status menu appears during a show", tray?.active && Boolean(tray.title));
   }
+
+  // The console becomes a presenter display; "All tools" brings everything back.
+  const seen = () => consoleWin.evaluate(() => Object.fromEntries(["next-thumb", "notes", "clock", "next", "end-show", "swap-displays", "filmstrip", "lecture-picker", "voting-drawer"]
+    .map((id) => [id, document.getElementById(id).checkVisibility()])));
+  const live = await seen();
+  check("during a show the console keeps the next slide, notes, time and keys", ["next-thumb", "notes", "clock", "next", "end-show", "swap-displays"].every((id) => live[id]), JSON.stringify(live));
+  check("during a show the other tools are out of the way", ["filmstrip", "lecture-picker", "voting-drawer"].every((id) => !live[id]), JSON.stringify(live));
+  await consoleWin.click("#show-tools");
+  check("All tools shows the full console during a show", Object.values(await seen()).every(Boolean));
+
+  // Swap displays and back (Keynote's X): the two windows trade places.
+  const where = () => app.evaluate(() => { const s = globalThis.__alfaDesktop.state; return { audience: s.audienceDisplayId, swapped: s.swappedFrom }; });
+  await consoleWin.click("#swap-displays");
+  await consoleWin.waitForTimeout(300);
+  const swapped = await where();
+  await consoleWin.click("#swap-displays");
+  await consoleWin.waitForTimeout(300);
+  const home = await where();
+  check("Swap displays trades the two screens and back", swapped.audience === 1 && swapped.swapped === 2 && home.audience === 2 && home.swapped === null, JSON.stringify([swapped, home]));
 
   // The projector follows the console through the engine.
   await consoleWin.locator(`#filmstrip .film-item[data-index="${noteSlide}"]`).click();

@@ -3,13 +3,14 @@
 // as a borderless window the size of that display. What the students see comes from the Presentation
 // Engine in the server (versioned snapshots, never notes), so the console can also be Chrome (for voice).
 "use strict";
-const { app, BrowserWindow, ipcMain, screen, session, shell, dialog, Menu, Tray, nativeImage } = require("electron");
+const { app, BrowserWindow, ipcMain, screen, session, shell, dialog, Menu, Tray, nativeImage, powerSaveBlocker } = require("electron");
 const { spawn, execFile } = require("node:child_process");
 const http = require("node:http");
 const net = require("node:net");
 const fs = require("node:fs");
 const path = require("node:path");
 const dm = require("./display-manager.cjs");
+const mirroring = require("./mirroring.cjs");
 const { statusView, statusIcon } = require("./live-status.cjs");
 
 const isMac = process.platform === "darwin";
@@ -17,6 +18,7 @@ const state = {
   root: null, base: null, server: null, owned: false,
   consoleWin: null, audienceWin: null, notesWin: null,
   audienceDisplayId: null, showing: false, bundle: null, quitting: false, hostReq: null,
+  unmirrored: null, starting: null, swappedFrom: null, awake: null, placeTimer: null,
 };
 const log = (...a) => { if (process.env.ALFA_DESKTOP_LOG !== "0") console.log("[alfa-desktop]", ...a); };
 
@@ -126,6 +128,9 @@ function startLiveStatus() {
 function displays() { return (TEST && globalThis.__alfaFakeDisplays) || screen.getAllDisplays(); }
 function consoleDisplay() {
   const fake = TEST && globalThis.__alfaFakeDisplays;
+  // After "swap displays" the console sits where the students' screen was, for as long as that display exists.
+  const swapped = state.swappedFrom !== null ? dm.locate(displays(), state.swappedFrom) : null;
+  if (swapped) return swapped;
   return dm.chooseConsoleDisplay(displays(), fake ? fake[0]?.id : screen.getPrimaryDisplay().id);
 }
 function notifyConsole(payload) {
@@ -146,19 +151,37 @@ function createConsole() {
   state.consoleWin.on("closed", () => { state.consoleWin = null; if (!state.quitting) app.quit(); });
 }
 
+// The students' window covers its whole display above the menu bar and the Dock, whichever app is in front.
+// (Full-screen modes hide the menu bar only while ALFA is the active app, so a click in Chrome brought it back.)
 function placeAudience(display) {
   const win = state.audienceWin;
   if (!win || win.isDestroyed() || !display) return;
-  if (isMac && win.isSimpleFullScreen()) win.setSimpleFullScreen(false);
   win.setBounds(display.bounds);
-  // Borderless at the display's full size; on macOS "simple" full screen also hides the menu bar there
-  // without creating a separate Space (native full screen would). ALFA_NATIVE_FULLSCREEN=1 tries the native one.
   if (TEST) return; // a test must not take over the developer's screen
-  if (isMac && process.env.ALFA_NATIVE_FULLSCREEN === "1") win.setFullScreen(true);
-  else if (isMac) win.setSimpleFullScreen(true);
+  win.setAlwaysOnTop(true, "screen-saver");
+  if (isMac) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  // macOS may move a window while displays are being rearranged: look again, and correct it.
+  clearTimeout(state.placeTimer);
+  let looks = 0;
+  const verify = () => {
+    const target = dm.locate(displays(), state.audienceDisplayId);
+    if (!state.showing || win.isDestroyed() || !target) return;
+    if (!dm.covers(win.getBounds(), target.bounds)) { log("students' window moved; placing it again"); win.setBounds(target.bounds); }
+    if (++looks < 5) state.placeTimer = setTimeout(verify, 600);
+  };
+  state.placeTimer = setTimeout(verify, 300);
+}
+function placeConsole(display) {
+  const win = state.consoleWin;
+  if (!win || win.isDestroyed() || !display) return;
+  if (win.isFullScreen()) win.setFullScreen(false);
+  win.setBounds(display.workArea || display.bounds);
 }
 
 function openAudience(display) {
+  state.audienceDisplayId = display.id;
+  state.showing = true;
+  if (state.awake === null) state.awake = powerSaveBlocker.start("prevent-display-sleep"); // no screen saver mid-lecture
   if (!state.audienceWin || state.audienceWin.isDestroyed()) {
     state.audienceWin = new BrowserWindow({
       ...display.bounds, show: false, frame: false, closable: false, minimizable: false, maximizable: false,
@@ -170,8 +193,9 @@ function openAudience(display) {
     state.audienceWin.loadURL(`${state.base}/?${q}#audience`);
     state.audienceWin.webContents.on("render-process-gone", () => { if (state.showing) setTimeout(() => state.audienceWin?.webContents.reload(), 500); });
     state.audienceWin.once("ready-to-show", () => {
+      if (!state.audienceWin || state.audienceWin.isDestroyed()) return;
       placeAudience(display);
-      state.audienceWin.showInactive(); // the projector never takes the keyboard from the lecturer
+      state.audienceWin.showInactive(); placeAudience(dm.locate(displays(), state.audienceDisplayId)); // the projector never takes the keyboard from the lecturer
       state.consoleWin?.focus();
     });
     state.audienceWin.on("closed", () => { state.audienceWin = null; });
@@ -180,18 +204,41 @@ function openAudience(display) {
     if (!state.audienceWin.isVisible()) state.audienceWin.showInactive();
     state.consoleWin?.focus();
   }
-  state.audienceDisplayId = display.id;
-  state.showing = true;
 }
 
+// A projector that repeats the Mac's screen: separate it, then wait until macOS lists it as its own display.
+async function separateProjector() {
+  if (!isMac || TEST) return false;
+  const result = await mirroring.separate();
+  if (!result?.ok) { log("no mirroring undone:", JSON.stringify(result)); return false; }
+  state.unmirrored = result.mirrored;
+  for (let n = 0; n < 40; n++) {
+    if (displays().length > 1) { await new Promise((r) => setTimeout(r, 700)); return true; }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return displays().length > 1;
+}
+function restoreMirroring() {
+  const pairs = state.unmirrored; state.unmirrored = null;
+  if (pairs) log("mirroring restored:", mirroring.restore(pairs));
+}
+
+// One start at a time: a second press while displays are being separated waits for the same answer.
 function startShow(requestedId, bundle) {
+  if (!state.starting) state.starting = beginShow(requestedId, bundle).finally(() => { state.starting = null; });
+  return state.starting;
+}
+async function beginShow(requestedId, bundle) {
   if (typeof bundle === "string" && /^[a-zA-Z0-9_-]{4,64}$/.test(bundle)) state.bundle = bundle;
   const consoleId = consoleDisplay()?.id;
   let display = Number.isSafeInteger(requestedId) ? dm.locate(displays(), requestedId) : null;
   if (display && display.id === consoleId) display = null;
   let pick = { display, needsChoice: false, reason: "requested" };
-  if (!display) pick = dm.chooseAudienceDisplay(displays(), { consoleId, savedId: readConfig().audienceDisplayId });
+  const propose = () => dm.chooseAudienceDisplay(displays(), { consoleId: consoleDisplay()?.id, savedId: readConfig().audienceDisplayId });
+  if (!display) pick = propose();
+  if (!pick.display && await separateProjector()) pick = propose();
   if (!pick.display) {
+    restoreMirroring();
     notifyConsole({ kind: "no-projector", reason: pick.reason, displays: displayList() });
     return { ok: false, reason: pick.reason, displays: displayList() };
   }
@@ -199,7 +246,7 @@ function startShow(requestedId, bundle) {
     notifyConsole({ kind: "choose-display", displays: displayList(), proposed: pick.display.id });
     return { ok: false, reason: "several", proposed: pick.display.id, displays: displayList() };
   }
-  writeConfig({ audienceDisplayId: pick.display.id });
+  if (state.swappedFrom === null) writeConfig({ audienceDisplayId: pick.display.id });
   openAudience(pick.display);
   startLiveStatus();
   notifyConsole({ kind: "show-started", displayId: pick.display.id, displays: displayList() });
@@ -208,14 +255,31 @@ function startShow(requestedId, bundle) {
 
 function endShow() {
   state.showing = false;
+  clearTimeout(state.placeTimer);
+  if (state.awake !== null) { powerSaveBlocker.stop(state.awake); state.awake = null; }
   stopLiveStatus();
   if (state.audienceWin && !state.audienceWin.isDestroyed()) {
-    if (isMac && state.audienceWin.isSimpleFullScreen()) state.audienceWin.setSimpleFullScreen(false);
     state.audienceWin.setClosable(true);
     state.audienceWin.close();
   }
   state.audienceWin = null;
+  if (state.swappedFrom !== null) { state.swappedFrom = null; placeConsole(consoleDisplay()); }
+  restoreMirroring();
   notifyConsole({ kind: "show-ended" });
+  return { ok: true };
+}
+
+// Keynote's "swap displays": the console and the students' screen trade places, for this show only.
+function swapDisplays() {
+  const audience = dm.locate(displays(), state.audienceDisplayId), mine = consoleDisplay();
+  if (!state.showing || !audience || !mine || audience.id === mine.id) return { ok: false };
+  state.swappedFrom = audience.id;
+  if (dm.chooseConsoleDisplay(displays(), screen.getPrimaryDisplay().id)?.id === audience.id) state.swappedFrom = null; // back home
+  state.audienceDisplayId = mine.id;
+  placeConsole(audience);
+  placeAudience(mine);
+  state.consoleWin?.focus();
+  notifyConsole({ kind: "displays", displays: displayList() });
   return { ok: true };
 }
 
@@ -229,6 +293,7 @@ function identifyDisplays() {
     });
     const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;display:grid;place-items:center;height:100vh;background:#0c171b;color:#eef3f1;font:700 28px -apple-system,sans-serif;direction:rtl;text-align:center"><div><div style="font-size:120px;color:#5fd0b4">${i + 1}</div>${d.isConsole ? "شاشة المحاضر" : "شاشة رقم " + (i + 1)} · ${d.resolution}</div>`;
     w.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+    if (!TEST) w.setAlwaysOnTop(true, "screen-saver", 1); // above the students' window too
     w.once("ready-to-show", () => w.showInactive());
     setTimeout(() => { if (!w.isDestroyed()) w.destroy(); }, 3500);
   }
@@ -257,18 +322,33 @@ function openInChrome() {
 
 // ---------- hot-plug: never show the students' screen on the lecturer's display ----------
 function onDisplaysChanged(kind) {
+  if (state.quitting) return;
   if (!state.showing) { notifyConsole({ kind: "displays", displays: displayList() }); return; }
-  const target = dm.locate(displays(), state.audienceDisplayId);
+  if (state.swappedFrom !== null && !dm.locate(displays(), state.swappedFrom)) {
+    // The projector was unplugged while swapped: the console is back on the Mac, and the projector is awaited again.
+    state.audienceDisplayId = state.swappedFrom; state.swappedFrom = null;
+    placeConsole(consoleDisplay());
+  }
   const consoleId = consoleDisplay()?.id;
+  let target = dm.locate(displays(), state.audienceDisplayId);
+  if (!target) {
+    // The same projector can come back under a new number: accept it when it is the only candidate.
+    const again = dm.chooseAudienceDisplay(displays(), { consoleId });
+    if (again.display && !again.needsChoice) { target = again.display; state.audienceDisplayId = target.id; }
+  }
   if (!target || target.id === consoleId) {
     if (state.audienceWin && !state.audienceWin.isDestroyed()) state.audienceWin.hide();
     notifyConsole({ kind: "projector-lost", displays: displayList() });
+    // macOS may reconnect a projector as a mirror, which shows the console to the class: separate it again.
+    // Doing so adds a display, which brings this function back with the projector as a target.
+    if (!state.starting) state.starting = separateProjector().finally(() => { state.starting = null; });
     return;
   }
   if (state.audienceWin && !state.audienceWin.isDestroyed()) {
+    const wasVisible = state.audienceWin.isVisible();
     placeAudience(target);
-    if (!state.audienceWin.isVisible()) { state.audienceWin.showInactive(); state.consoleWin?.focus(); }
-    notifyConsole({ kind: kind === "added" ? "projector-back" : "displays", displays: displayList() });
+    if (!wasVisible) { state.audienceWin.showInactive(); state.consoleWin?.focus(); }
+    notifyConsole({ kind: kind === "added" || !wasVisible ? "projector-back" : "displays", displays: displayList() });
   } else openAudience(target);
 }
 
@@ -289,6 +369,7 @@ function listenForControl() {
           if (c.action === "start") startShow(c.displayId);
           else if (c.action === "end") endShow();
           else if (c.action === "identify") identifyDisplays();
+          else if (c.action === "swap") swapDisplays();
           else if (c.action === "notes") openNotes();
           else if (c.action === "choose-display" && Number.isSafeInteger(c.displayId)) { writeConfig({ audienceDisplayId: c.displayId }); if (state.showing) startShow(c.displayId); }
         } catch {}
@@ -328,6 +409,7 @@ function registerIpc() {
   ipcMain.handle("alfa:identify", guard(() => identifyDisplays()));
   ipcMain.handle("alfa:start-show", guard((id, bundle) => startShow(id, bundle)));
   ipcMain.handle("alfa:end-show", guard(() => endShow()));
+  ipcMain.handle("alfa:swap-displays", guard(() => swapDisplays()));
   ipcMain.handle("alfa:choose-display", guard((id) => {
     if (!Number.isSafeInteger(id) || !dm.locate(displays(), id)) return { ok: false };
     writeConfig({ audienceDisplayId: id });
@@ -343,6 +425,7 @@ function buildMenu() {
     { label: "العرض", submenu: [
       { label: "ابدأ العرض", accelerator: "CmdOrCtrl+Enter", click: () => startShow() },
       { label: "إنهاء العرض", accelerator: "CmdOrCtrl+.", click: () => endShow() },
+      { label: "بدّل الشاشتين", accelerator: "CmdOrCtrl+Shift+X", click: () => swapDisplays() },
       { label: "تعرّف على الشاشات", click: () => identifyDisplays() },
       { label: "نافذة الملاحظات", accelerator: "CmdOrCtrl+Shift+N", click: () => openNotes() },
       { type: "separator" },
@@ -367,7 +450,7 @@ app.whenReady().then(async () => {
     screen.on("display-added", () => onDisplaysChanged("added"));
     screen.on("display-removed", () => onDisplaysChanged("removed"));
     screen.on("display-metrics-changed", () => onDisplaysChanged("metrics"));
-    if (process.env.ALFA_DESKTOP_TEST === "1") globalThis.__alfaDesktop = { state, startShow, endShow, openNotes, onDisplaysChanged, identifyDisplays, openAudience,
+    if (process.env.ALFA_DESKTOP_TEST === "1") globalThis.__alfaDesktop = { state, startShow, endShow, swapDisplays, openNotes, onDisplaysChanged, identifyDisplays, openAudience,
       getLiveStatus: () => ({ active: Boolean(statusTray), title: lastStatus }) };
   } catch (err) {
     dialog.showErrorBox("ALFA", String(err?.message || err));
@@ -376,7 +459,10 @@ app.whenReady().then(async () => {
 });
 app.on("before-quit", () => {
   state.quitting = true;
+  state.showing = false; // or the display watcher would separate the projector again while we quit
+  clearTimeout(state.placeTimer);
   stopLiveStatus();
+  restoreMirroring();
   try { state.hostReq?.destroy(); } catch {}
   if (state.audienceWin && !state.audienceWin.isDestroyed()) state.audienceWin.setClosable(true);
   if (state.owned && state.server) { try { state.server.kill(); } catch {} } // only the server we started

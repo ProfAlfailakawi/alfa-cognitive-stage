@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("alfaDesktop", Object.freeze({
   startShow: (displayId, bundle) => ipcRenderer.invoke("alfa:start-show", Number.isSafeInteger(displayId) ? displayId : null, typeof bundle === "string" ? bundle : null),
   endShow: () => ipcRenderer.invoke("alfa:end-show"),
   chooseDisplay: (displayId) => ipcRenderer.invoke("alfa:choose-display", displayId),
+  swapDisplays: () => ipcRenderer.invoke("alfa:swap-displays"),
   openNotes: () => ipcRenderer.invoke("alfa:open-notes"),
   openInChrome: () => ipcRenderer.invoke("alfa:open-in-chrome"),
   onEvent(callback) {
