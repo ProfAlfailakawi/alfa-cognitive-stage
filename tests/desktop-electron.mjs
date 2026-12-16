@@ -62,6 +62,15 @@ try {
   check("the projector has no bridge, no notes, no controls", await audience.evaluate(() => typeof window.alfaDesktop === "undefined" && document.querySelectorAll("button").length === 0));
   await consoleWin.waitForFunction(() => !document.getElementById("end-show").hidden && !document.getElementById("blackout-btn").hidden, null, { timeout: 5000 });
   check("the console shows End show and Blackout once the show runs", true);
+  if (process.env.ALFA_DESKTOP_TEST_TRAY === "1" && ["darwin", "win32"].includes(process.platform)) {
+    let tray;
+    for (let n = 0; n < 50; n++) {
+      tray = await app.evaluate(() => globalThis.__alfaDesktop.getLiveStatus());
+      if (tray.active && tray.title) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    check("the native status menu appears during a show", tray?.active && Boolean(tray.title));
+  }
 
   // The projector follows the console through the engine.
   await consoleWin.locator(`#filmstrip .film-item[data-index="${noteSlide}"]`).click();
@@ -107,6 +116,9 @@ try {
   await consoleWin.click("#end-show");
   await consoleWin.waitForTimeout(800);
   check("End show closes the projector window and keeps the console", !app.windows().some((w) => w.url().includes("#audience")) && app.windows().some((w) => w.url().includes("#presenter")));
+  if (process.env.ALFA_DESKTOP_TEST_TRAY === "1" && ["darwin", "win32"].includes(process.platform)) {
+    check("the native status menu is removed after the show", !(await app.evaluate(() => globalThis.__alfaDesktop.getLiveStatus())).active);
+  }
   // A page cannot navigate the app elsewhere (last: Playwright keeps waiting for the navigation it blocked).
   consoleWin.evaluate(() => { location.href = "https://example.com/"; }).catch(() => {});
   await new Promise((r) => setTimeout(r, 1200));

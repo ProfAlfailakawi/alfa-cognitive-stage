@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { createPresentationEngine } from "../server/presentation-engine.mjs";
+const require = createRequire(import.meta.url);
+const { statusView } = require("../desktop/live-status.cjs");
+
+const live = { alfa: true, viewers: { audience: 1 }, slideIndex: 3, version: 7, ackedVersion: 7, ackAgeMs: 1000 };
+assert.equal(statusView(false, true, live), null, "no menu item outside a show");
+assert.equal(statusView(true, false, live).state, "offline", "hidden projector");
+assert.equal(statusView(true, true, null).state, "offline", "server unavailable");
+assert.equal(statusView(true, true, { ...live, ackAgeMs: 7000 }).state, "syncing", "stale acknowledgement");
+assert.equal(statusView(true, true, { ...live, ackedVersion: 6 }).state, "syncing", "pending slide");
+assert.equal(statusView(true, true, { ...live, blackout: true }).state, "blackout");
+assert.equal(statusView(true, true, live).title, "الشريحة 3 · العرض متزامن");
+assert.equal(JSON.stringify(statusView(true, true, { ...live, title: "private", notes: "secret" })).includes("private"), false);
+const engine = createPresentationEngine();
+engine.publish({ type: "slide", bundle: "lecture01", index: 3 });
+engine.ack(engine.session, engine.version);
+engine.end();
+engine.publish({ type: "slide", bundle: "lecture02", index: 1 });
+assert.equal(engine.status().ackAgeMs, null, "new session cannot inherit an old acknowledgement");
+assert.equal(engine.status().slideIndex, 1);
+console.log("Desktop live status checks passed");

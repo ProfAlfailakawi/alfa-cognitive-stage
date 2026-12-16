@@ -100,7 +100,7 @@ export function createPresentationEngine({ now = () => Date.now(), sessionId } =
     get version() { return version; },
     /** Accept a lecturer message. Returns the versioned update to fan out, or null when it is dropped. */
     publish(raw) {
-      if (ended) { ended = false; session = randomBytes(8).toString("hex"); version = 0; live = null; }
+      if (ended) { ended = false; session = randomBytes(8).toString("hex"); version = 0; live = null; lastAck = { version: 0, at: 0 }; }
       const m = sanitizeShowMessage(raw);
       if (!m || !reduce(m)) return null;
       version += 1;
@@ -122,7 +122,7 @@ export function createPresentationEngine({ now = () => Date.now(), sessionId } =
       return true;
     },
     status() {
-      return { session, version, ackedVersion: lastAck.version, ackAgeMs: lastAck.at ? now() - lastAck.at : null, bundle: live?.bundle ?? null, blackout: Boolean(live?.blackout) };
+      return { session, version, ackedVersion: lastAck.version, ackAgeMs: lastAck.at ? now() - lastAck.at : null, bundle: live?.bundle ?? null, blackout: Boolean(live?.blackout), slideIndex: live?.index ?? null };
     },
     /** End of lecture: viewers are told, and the next publish opens a new session so stale messages cannot apply. */
     end() { ended = true; version += 1; return { session, version, message: { type: "session-end" } }; },
