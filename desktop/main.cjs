@@ -3,13 +3,14 @@
 // as a borderless window the size of that display. What the students see comes from the Presentation
 // Engine in the server (versioned snapshots, never notes), so the console can also be Chrome (for voice).
 "use strict";
-const { app, BrowserWindow, ipcMain, screen, session, shell, dialog, Menu } = require("electron");
+const { app, BrowserWindow, ipcMain, screen, session, shell, dialog, Menu, Tray, nativeImage } = require("electron");
 const { spawn, execFile } = require("node:child_process");
 const http = require("node:http");
 const net = require("node:net");
 const fs = require("node:fs");
 const path = require("node:path");
 const dm = require("./display-manager.cjs");
+const { statusView, statusIcon } = require("./live-status.cjs");
 
 const isMac = process.platform === "darwin";
 const state = {
@@ -85,6 +86,42 @@ async function startServer(root) {
 // ---------- windows ----------
 const secure = (extra = {}) => ({ contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false, ...extra });
 const TEST = process.env.ALFA_DESKTOP_TEST === "1";
+let statusTray = null, statusTimer = null, statusGeneration = 0, lastStatus = "";
+
+function stopLiveStatus() {
+  statusGeneration++;
+  clearInterval(statusTimer); statusTimer = null;
+  if (statusTray && !statusTray.isDestroyed()) statusTray.destroy();
+  statusTray = null; lastStatus = "";
+}
+function startLiveStatus() {
+  if ((TEST && process.env.ALFA_DESKTOP_TEST_TRAY !== "1") || statusTray || (!isMac && process.platform !== "win32")) return;
+  statusTray = new Tray(statusIcon(nativeImage, isMac));
+  const generation = ++statusGeneration;
+  let reading = false;
+  const refresh = async () => {
+    if (reading || generation !== statusGeneration) return;
+    reading = true;
+    const status = await getJson(state.base + "/api/show/status");
+    reading = false;
+    if (generation !== statusGeneration || !statusTray) return;
+    const visible = Boolean(state.audienceWin && !state.audienceWin.isDestroyed() && state.audienceWin.isVisible());
+    const view = statusView(state.showing, visible, status);
+    if (!view) { stopLiveStatus(); return; }
+    if (lastStatus === view.title) return;
+    lastStatus = view.title;
+    statusTray.setToolTip("ALFA · " + view.title);
+    if (isMac) statusTray.setTitle(view.compact);
+    statusTray.setContextMenu(Menu.buildFromTemplate([
+      { label: view.title, enabled: false },
+      { type: "separator" },
+      { label: "فتح لوحة المحاضر", click: () => { state.consoleWin?.show(); state.consoleWin?.focus(); } },
+      { label: "إنهاء العرض", click: () => endShow() },
+    ]));
+  };
+  void refresh();
+  statusTimer = setInterval(refresh, 2000);
+}
 // Tests can describe a room (two or three screens, hot-plug) that the CI machine does not have.
 function displays() { return (TEST && globalThis.__alfaFakeDisplays) || screen.getAllDisplays(); }
 function consoleDisplay() {
@@ -164,12 +201,14 @@ function startShow(requestedId, bundle) {
   }
   writeConfig({ audienceDisplayId: pick.display.id });
   openAudience(pick.display);
+  startLiveStatus();
   notifyConsole({ kind: "show-started", displayId: pick.display.id, displays: displayList() });
   return { ok: true, displayId: pick.display.id };
 }
 
 function endShow() {
   state.showing = false;
+  stopLiveStatus();
   if (state.audienceWin && !state.audienceWin.isDestroyed()) {
     if (isMac && state.audienceWin.isSimpleFullScreen()) state.audienceWin.setSimpleFullScreen(false);
     state.audienceWin.setClosable(true);
@@ -328,7 +367,8 @@ app.whenReady().then(async () => {
     screen.on("display-added", () => onDisplaysChanged("added"));
     screen.on("display-removed", () => onDisplaysChanged("removed"));
     screen.on("display-metrics-changed", () => onDisplaysChanged("metrics"));
-    if (process.env.ALFA_DESKTOP_TEST === "1") globalThis.__alfaDesktop = { state, startShow, endShow, openNotes, onDisplaysChanged, identifyDisplays, openAudience };
+    if (process.env.ALFA_DESKTOP_TEST === "1") globalThis.__alfaDesktop = { state, startShow, endShow, openNotes, onDisplaysChanged, identifyDisplays, openAudience,
+      getLiveStatus: () => ({ active: Boolean(statusTray), title: lastStatus }) };
   } catch (err) {
     dialog.showErrorBox("ALFA", String(err?.message || err));
     app.quit();
@@ -336,6 +376,7 @@ app.whenReady().then(async () => {
 });
 app.on("before-quit", () => {
   state.quitting = true;
+  stopLiveStatus();
   try { state.hostReq?.destroy(); } catch {}
   if (state.audienceWin && !state.audienceWin.isDestroyed()) state.audienceWin.setClosable(true);
   if (state.owned && state.server) { try { state.server.kill(); } catch {} } // only the server we started
