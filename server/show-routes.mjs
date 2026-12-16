@@ -7,7 +7,7 @@ import { createPresentationEngine } from "./presentation-engine.mjs";
 import { requestOrigin } from "./security.mjs";
 
 const ROLES = new Set(["audience", "notes", "host"]);
-const ACTIONS = new Set(["start", "end", "change-display", "identify", "notes", "choose-display"]);
+const ACTIONS = new Set(["start", "end", "change-display", "swap", "identify", "notes", "choose-display"]);
 const BUNDLE = /^[a-zA-Z0-9_-]{4,64}$/;
 const LOCAL_ORIGIN = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
 const MAX_BODY = 96 * 1024;

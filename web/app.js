@@ -412,7 +412,9 @@ function renderPresenter() {
           <button id="open-audience">ابدأ العرض</button>
           <button id="end-show" type="button" hidden>إنهاء العرض</button>
           <button id="blackout-btn" type="button" aria-pressed="false" hidden>شاشة سوداء</button>
+          <button id="swap-displays" type="button" hidden>بدّل الشاشتين</button>
           <button id="change-display" type="button" hidden>تغيير الشاشة</button>
+          <button id="show-tools" type="button" aria-pressed="false" hidden>كل الأدوات</button>
           <button id="open-vote">التصويت</button>
           ${DEV ? '<button id="toggle-info">إنفوجرافيك</button>' : ""}
           <select id="lecture-picker" aria-label="اختيار المحاضرة"></select>
@@ -824,13 +826,42 @@ let showWindow = null;
 const show = { on: false, mode: null, healthTimer: null }; // mode: "desktop" | "host" | "browser"
 function setShowing(on, mode = show.mode) {
   show.on = on; show.mode = on ? mode : null;
+  if (on) document.getElementById("show-notice")?.close();
   const toggle = (id, visible) => { const el = document.getElementById(id); if (el) el.hidden = !visible; };
   toggle("end-show", on);
   toggle("blackout-btn", on);
-  toggle("change-display", on && (mode === "desktop" || mode === "host"));
+  // With the Mac app the students have their own display, so this page becomes a presenter display:
+  // current slide, next slide, notes and time. "All tools" brings the full console back at any moment.
+  const native = on && (mode === "desktop" || mode === "host");
+  toggle("change-display", on && mode === "desktop");
+  toggle("swap-displays", native);
+  toggle("show-tools", native);
+  document.body.classList.toggle("show-live", native);
+  if (!native) setShowTools(false);
   clearInterval(show.healthTimer);
   if (on) { refreshShowHealth(); show.healthTimer = setInterval(refreshShowHealth, 2000); }
   else { const pill = document.getElementById("show-health"); if (pill) pill.hidden = true; }
+}
+function setShowTools(open) {
+  document.body.classList.toggle("show-tools", open);
+  const button = document.getElementById("show-tools");
+  if (button) { button.setAttribute("aria-pressed", String(open)); button.textContent = open ? "شاشة المحاضر" : "كل الأدوات"; }
+}
+// A show that could not start is said in the middle of the page, never in a drawer the lecturer cannot see.
+function showNotice(title, text) {
+  document.getElementById("show-notice")?.remove();
+  const dialog = Object.assign(document.createElement("dialog"), { id: "show-notice", className: "display-chooser" });
+  const heading = Object.assign(document.createElement("h2"), { id: "show-notice-title", textContent: title });
+  dialog.setAttribute("aria-labelledby", heading.id);
+  const retry = Object.assign(document.createElement("button"), { type: "button", className: "primary", textContent: "حاول مرة ثانية" });
+  const close = Object.assign(document.createElement("button"), { type: "button", textContent: "إغلاق" });
+  retry.onclick = () => { dialog.close(); startShow(); };
+  close.onclick = () => dialog.close();
+  dialog.addEventListener("close", () => dialog.remove());
+  const actions = document.createElement("div"); actions.className = "director-actions"; actions.append(retry, close);
+  dialog.append(heading, Object.assign(document.createElement("p"), { textContent: text }), actions);
+  document.body.append(dialog);
+  dialog.showModal();
 }
 function setHealth(text, level) {
   const pill = document.getElementById("show-health");
@@ -890,9 +921,11 @@ function displayChooser(list, proposed) {
   dialog.showModal();
 }
 function explainNoProjector(reason) {
-  setDirectorStatus(reason === "mirrored"
-    ? "البروجكتر يكرر شاشة الماك (Mirror)، فلا يمكن فصل الملاحظات عن الشريحة. اجعله Extend من إعدادات الشاشات ثم اضغط «ابدأ العرض»."
-    : "لا توجد شاشة ثانية متصلة. وصّل البروجكتر ثم اضغط «ابدأ العرض».");
+  const text = reason === "mirrored"
+    ? "البروجكتر يكرر شاشة الماك (Mirror)، ولم يسمح الماك بفصله تلقائياً. اجعله Extend من إعدادات الشاشات ثم حاول مرة ثانية."
+    : "لا توجد شاشة ثانية متصلة بالماك. وصّل البروجكتر بالكيبل أو AirPlay ثم حاول مرة ثانية.";
+  setDirectorStatus(text);
+  showNotice("لم يبدأ العرض", text);
 }
 function handleDesktopResult(result) {
   if (result?.ok) { setShowing(true, "desktop"); setDirectorStatus("بدأ العرض على البروجكتر. لوحتك وملاحظاتك هنا فقط."); return; }
@@ -904,6 +937,8 @@ function setupShowControls() {
   document.getElementById("change-display")?.addEventListener("click", async () => {
     if (DESKTOP) { const r = await window.alfaDesktop.listDisplays(); displayChooser(r?.displays || [], r?.audienceDisplayId); }
   });
+  document.getElementById("swap-displays")?.addEventListener("click", () => (DESKTOP ? window.alfaDesktop.swapDisplays() : engineControl("swap")));
+  document.getElementById("show-tools")?.addEventListener("click", () => setShowTools(!document.body.classList.contains("show-tools")));
   document.getElementById("open-notes")?.addEventListener("click", () => {
     if (DESKTOP) window.alfaDesktop.openNotes();
     else window.open(`${location.pathname}?bundle=${state.bundle}#notes`, "alfa-notes", "popup,width=720,height=820");
@@ -940,7 +975,18 @@ async function startShow(displayId) {
   const status = await engineStatus();
   if (status?.viewers?.host > 0) {
     const sent = await engineControl("start", Number.isSafeInteger(displayId) ? displayId : undefined);
-    if (sent?.delivered) { setShowing(true, "host"); setDirectorStatus("طلبت من تطبيق ALFA على الماك فتح شاشة الطلبة على البروجكتر."); return; }
+    if (sent?.delivered) {
+      setShowing(true, "host");
+      setDirectorStatus("طلبت من تطبيق ALFA على الماك فتح شاشة الطلبة على البروجكتر.");
+      // The app answers by opening the students' window; if none appears, say so instead of "connecting" forever.
+      for (let n = 0; n < 24; n++) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        if (!show.on || (await engineStatus())?.viewers?.audience > 0) return;
+      }
+      setShowing(false);
+      showNotice("لم يبدأ العرض", "تطبيق ALFA لم يجد شاشة ثانية للطلبة. تأكد من توصيل البروجكتر، وإن ظهر سؤال في نافذة ALFA فاختر الشاشة منها.");
+      return;
+    }
   }
   // "popup" asks for a separate window; a plain open() becomes a tab that hides the lecturer's page.
   const popup = window.open(`${location.pathname}?bundle=${state.bundle}#audience`, "alfa-audience",

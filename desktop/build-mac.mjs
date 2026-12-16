@@ -12,7 +12,7 @@ const arch = process.argv.includes("--x64") ? "x64" : process.argv.includes("--u
 const output = process.env.ALFA_BUILD_OUTPUT || join(root, "dist");
 mkdirSync(output, { recursive: true });
 const stage = mkdtempSync(join(output, ".stage-"));
-for (const f of ["main.cjs", "preload.cjs", "display-manager.cjs", "live-status.cjs"]) cpSync(join(root, "desktop", f), join(stage, f));
+for (const f of ["main.cjs", "preload.cjs", "display-manager.cjs", "mirroring.cjs", "live-status.cjs"]) cpSync(join(root, "desktop", f), join(stage, f));
 writeFileSync(join(stage, "package.json"), JSON.stringify({ name: "alfa", productName: "ALFA", version: JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version, main: "main.cjs" }, null, 2));
 const args = ["--yes", `@electron/packager@${v.packager}`, stage, "ALFA", "--platform=darwin", `--arch=${arch}`,
   `--electron-version=${v.electron}`, "--out", output, "--overwrite", "--app-bundle-id=edu.alfa.cognitive-stage",
@@ -20,4 +20,9 @@ const args = ["--yes", `@electron/packager@${v.packager}`, stage, "ALFA", "--pla
 const r = spawnSync("npx", args, { cwd: root, stdio: "inherit" });
 rmSync(stage, { recursive: true, force: true });
 if (r.status !== 0) process.exit(r.status || 1);
+// A local (ad-hoc) signature over the whole bundle, so macOS remembers permissions for ALFA and not for "Electron".
+if (process.platform === "darwin") {
+  const signed = spawnSync("codesign", ["--force", "--deep", "--sign", "-", join(output, `ALFA-darwin-${arch}`, "ALFA.app")], { stdio: "inherit" });
+  if (signed.status !== 0) process.exit(signed.status || 1);
+}
 console.log(`\nALFA.app جاهز في ${output}/ALFA-darwin-${arch}/ (غير موقّع من Apple: أول تشغيل بالضغط بالزر الأيمن ← فتح).`);

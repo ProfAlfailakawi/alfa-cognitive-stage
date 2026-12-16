@@ -51,4 +51,9 @@ function locate(displays, id) {
   return (displays || []).filter(valid).find((d) => d.id === id) || null;
 }
 
-module.exports = { chooseConsoleDisplay, chooseAudienceDisplay, describeDisplays, locate, independentOf };
+/** Does a window cover this display? (a pixel of rounding is fine) */
+function covers(win, bounds) {
+  return ["x", "y", "width", "height"].every((k) => Math.abs(win[k] - bounds[k]) <= 1);
+}
+
+module.exports = { covers, chooseConsoleDisplay, chooseAudienceDisplay, describeDisplays, locate, independentOf };
