@@ -2117,3 +2117,22 @@ select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 @media (pointer: coarse) { .file-field { min-height: 56px; } }
 @media (prefers-reduced-motion: reduce) { .file-field { transition: none; } }
+
+/* Presenter status in the navigation bar. The audience view never mounts it. */
+.presenter .live-status { position: relative; color: var(--ink); }
+.presenter .live-status summary {
+  display: flex; align-items: center; gap: .45rem; cursor: pointer;
+  min-height: 44px; padding-inline: .75rem; list-style: none;
+  border: 1px solid var(--hair); border-radius: var(--r-card);
+  background: var(--wash); font-variant-numeric: tabular-nums;
+}
+.live-status summary::-webkit-details-marker { display: none; }
+.live-status .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--jade); }
+.live-status .live-details {
+  position: absolute; inset-block-start: 100%; inset-inline-start: 0; z-index: 5;
+  display: grid; gap: .5rem; min-width: 210px; padding: 1rem;
+  border: 1px solid var(--hair); border-radius: var(--r-card); background: var(--console);
+}
+.live-status .live-actions { display: flex; gap: .35rem; }
+.live-status .live-actions button { min-height: 44px; }
+.live-status summary:focus-visible { outline: 2px solid var(--jade); outline-offset: 2px; }

@@ -378,6 +378,22 @@ function renderPresenter() {
       <div class="main">
         <div class="bar">
           <div class="meta" id="meta"></div>
+          <details class="live-status" id="live-status">
+            <summary aria-label="حالة المحاضرة">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span>المحاضرة</span><span id="live-slide" dir="ltr"></span>
+              <span id="live-clock" dir="ltr">00:00</span>
+            </summary>
+            <div class="live-details">
+              <strong>متابعة المحاضر</strong>
+              <span id="live-phase"></span>
+              <div class="live-actions">
+                <button type="button" id="live-prev">السابقة</button>
+                <button type="button" id="live-next">التالية</button>
+                <button type="button" id="live-close">إغلاق</button>
+              </div>
+            </div>
+          </details>
           <div class="meta clock-box"><span id="clock">00:00</span>
             <select id="planned-minutes" aria-label="مدة المحاضرة المخططة"></select>
             <span id="clock-hint" class="clock-hint"></span></div>
@@ -498,6 +514,7 @@ ${DEV ? `<form class="info-form" id="info-form" hidden>
       </section>
       <nav class="filmstrip" id="filmstrip" aria-label="شرائح المحاضرة"></nav>
     </section>`;
+  setupLiveStatus();
   setAspect(state.aspect);
   buildFilmstrip();
   setupNotesSize();
@@ -1844,6 +1861,26 @@ function setupPlannedClock() {
   try { select.value = localStorage.getItem(plannedKey()) || "0"; } catch {}
   select.onchange = () => { try { localStorage.setItem(plannedKey(), select.value); } catch {} };
 }
+function setupLiveStatus() {
+  const details = document.getElementById("live-status");
+  if (!details) return;
+  document.getElementById("live-prev").onclick = () => retreat();
+  document.getElementById("live-next").onclick = () => advance();
+  document.getElementById("live-close").onclick = () => { details.open = false; details.querySelector("summary").focus(); };
+  details.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") { event.stopPropagation(); details.open = false; details.querySelector("summary").focus(); }
+  });
+  updateLiveStatus();
+}
+function updateLiveStatus(info = clockState(Date.now() - clockStart, Number(document.getElementById("planned-minutes")?.value || 0))) {
+  const slide = document.getElementById("live-slide");
+  if (!slide) return;
+  slide.textContent = state.index + "/" + state.count;
+  document.getElementById("live-clock").textContent = info.label;
+  document.getElementById("live-phase").textContent = info.hint || "العرض جارٍ";
+  document.getElementById("live-prev").disabled = state.index <= 1 && state.step <= 0;
+  document.getElementById("live-next").disabled = state.index >= state.count && state.step >= lastStep(state.slides[state.index - 1]);
+}
 function setupClock() {
   setInterval(() => {
     const el = document.getElementById("clock");
@@ -1853,6 +1890,7 @@ function setupClock() {
     if (showWindow?.closed) { showWindow = null; const end = document.getElementById("end-show"); if (end) end.hidden = true; }
     const planned = Number(document.getElementById("planned-minutes")?.value || 0);
     const info = clockState(Date.now() - clockStart, planned);
+    updateLiveStatus(info);
     el.textContent = info.label;
     const hint = document.getElementById("clock-hint");
     if (hint) { hint.textContent = info.hint; hint.dataset.phase = info.phase; }
