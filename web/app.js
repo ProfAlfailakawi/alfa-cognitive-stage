@@ -14,6 +14,7 @@ import { testLectureMedia, probeMedia } from "./media-preflight.js";
 import { buildSteps, clampStep, imageFor, lastStep, nextPosition, prevPosition, autoDelay, fadeMs } from "./build-steps.js";
 import { recordDecision, tasteFor, summarizeTaste, clearTaste } from "./director-taste.js";
 import { createReturnStack } from "./return-stack.js";
+import { desktopRecognition } from "./desktop-speech.js";
 import { mountLivingIntelligence, renderCognitiveProjection, validCognitivePacket } from "./living-intelligence-ui.js";
 import { createSessionLog } from "./session-log.js";
 import { mountLibraryPanel } from "./library-ui.js";
@@ -66,6 +67,17 @@ let slideGeneration = 0;
 let autoStepTimer = null;
 let currentOverlay = null; // spec of the scene now on screen, for return snapshots
 const returnStack = createReturnStack();
+// The return button names the slide it goes back to.
+function labelHome() {
+  const button = document.getElementById("home");
+  if (!button) return;
+  const number = returnStack.peek()?.index;
+  button.textContent = number ? `↩ ارجع للشريحة ${number} (E)` : "↩ ارجع للشريحة الأصلية (E)";
+}
+for (const name of ["enter", "back", "home", "clear"]) {
+  const run = returnStack[name];
+  returnStack[name] = (...args) => { const out = run(...args); queueMicrotask(labelHome); return out; };
+}
 let cognitive = null;
 let cognitiveProjection = null;
 const brain = createDirectorBrain({ tuning: loadTuning() });
@@ -414,6 +426,7 @@ function renderPresenter() {
           <button id="blackout-btn" type="button" aria-pressed="false" hidden>شاشة سوداء</button>
           <button id="swap-displays" type="button" hidden>بدّل الشاشتين</button>
           <button id="change-display" type="button" hidden>تغيير الشاشة</button>
+          <button id="voice-toggle" type="button" aria-pressed="false">🎙 استمع</button>
           <button id="show-tools" type="button" aria-pressed="false" hidden>كل الأدوات</button>
           <button id="open-vote">التصويت</button>
           ${DEV ? '<button id="toggle-info">إنفوجرافيك</button>' : ""}
@@ -1114,7 +1127,11 @@ function go(index, step = 0) {
   // Going back (Previous, the strip, a voice jump) remembers the slide the lecture had reached, so one return
   // key brings it back. The anchor holds while the lecturer walks forward and is dropped once they catch up.
   const held = returnStack.peek();
-  const anchor = held ? (index < held.index ? held : null) : (index < state.index ? captureStageState() : null);
+  const jumped = index < state.index || index > state.index + 1;
+  // A jump forward keeps its way back until the lecturer returns to that slide.
+  const anchor = held
+    ? ((held.index > state.index ? index < held.index : index !== held.index) ? held : null)
+    : (jumped ? captureStageState() : null);
   resumeLecture();
   state.main = index; // A normal slide change updates the safe return anchor.
   showSlide(index, step);
@@ -1532,9 +1549,20 @@ function renderVoiceHealth() {
 }
 function setupDirector() {
   const speech = createSpeechDirector({
+    // Inside the Mac app the browser's recogniser has no service behind it: listen natively instead.
+    Recognition: DESKTOP && window.alfaDesktop.speech ? desktopRecognition(window.alfaDesktop.speech) : undefined,
     onUtterance: receiveDirectorSpeech,
     onStatus: (message) => {
       setDirectorStatus(message);
+      const mic = document.getElementById("voice-toggle");
+      if (mic) {
+        const on = /^يستمع|^معلّق/.test(message);
+        if (on || /متوقف|not-allowed|audio-capture|تعذر|لا يدعم/.test(message)) {
+          mic.setAttribute("aria-pressed", String(on));
+          mic.textContent = on ? "🎙 يستمع…" : "🎙 استمع";
+        }
+        mic.title = message;
+      }
     },
     onDiagnostics: (health) => { lastVoiceHealth = health; renderVoiceHealth(); },
     onStableInterim: (transcript) => {
@@ -1562,6 +1590,8 @@ function setupDirector() {
   const stop = document.getElementById("director-stop");
   start.onclick = () => { semanticChecked = 0; void ensureSemanticMatching(); speech.start(); };
   stop.onclick = () => speech.stop();
+  const mic = document.getElementById("voice-toggle");
+  if (mic) mic.onclick = () => (mic.getAttribute("aria-pressed") === "true" ? stop : start).click();
   document.getElementById("slide-hint-go").onclick = () => { const n = slideHintTarget; hideSlideHint(); if (n) go(n); };
   document.getElementById("slide-hint-dismiss").onclick = hideSlideHint;
   document.getElementById("director-accept").onclick = () => {
