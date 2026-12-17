@@ -21,6 +21,9 @@ final class Listener {
 
     // Apple gives a final sentence only when the audio ends, so a short silence closes one request and opens the next.
     func next() {
+        // Apple often returns nothing for an on-device request closed early, so the sentence heard so far is
+        // the final one: send it now rather than wait for a result that may never come.
+        finish()
         let fresh = SFSpeechAudioBufferRecognitionRequest()
         fresh.shouldReportPartialResults = true
         if recognizer.supportsOnDeviceRecognition { fresh.requiresOnDeviceRecognition = true }
@@ -33,21 +36,27 @@ final class Listener {
             DispatchQueue.main.async { self.receive(id, result, error) }
         }
     }
+    func finish() {
+        if !text.isEmpty { emit(["type": "final", "text": text]) }
+        text = ""
+        tasks[current]?.cancel()
+        tasks[current] = nil
+    }
     func receive(_ id: Int, _ result: SFSpeechRecognitionResult?, _ error: Error?) {
+        guard id == current else { return }
         if let result = result {
             let heard = result.bestTranscription.formattedString
             failures = 0
-            if result.isFinal {
-                if !heard.isEmpty { emit(["type": "final", "text": heard]) }
-                tasks[id] = nil
-                if id == current { next() }
-            } else if id == current && heard != text {
+            // After a pause Apple may restart the transcript inside the same request: keep the first sentence.
+            if text.count > 8 && !heard.isEmpty && heard.count < text.count / 2 { emit(["type": "final", "text": text]); text = "" }
+            if !heard.isEmpty && heard != text {
                 text = heard; changed = Date()
                 emit(["type": "interim", "text": heard])
             }
+            if result.isFinal { next() }
         } else if error != nil {
+            if !text.isEmpty { next(); return }
             tasks[id] = nil
-            guard id == current else { return }
             failures += 1 // silence ends a request with an error too
             if failures > 20 { fail("network") }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { if id == self.current { self.next() } }
@@ -66,7 +75,7 @@ final class Listener {
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { _ in exit(0) }
         Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
             let quiet = Date().timeIntervalSince(self.changed)
-            if (!self.text.isEmpty && quiet > 0.9) || Date().timeIntervalSince(self.started) > 50 { self.next() }
+            if (!self.text.isEmpty && quiet > 1.1) || Date().timeIntervalSince(self.started) > 50 { self.next() }
         }
         emit(["type": "ready", "onDevice": recognizer.supportsOnDeviceRecognition])
     }

@@ -76,7 +76,7 @@ function labelHome() {
 }
 for (const name of ["enter", "back", "home", "clear"]) {
   const run = returnStack[name];
-  returnStack[name] = (...args) => { const out = run(...args); queueMicrotask(labelHome); return out; };
+  returnStack[name] = (...args) => { const out = run.apply(returnStack, args); queueMicrotask(labelHome); return out; };
 }
 let cognitive = null;
 let cognitiveProjection = null;
@@ -1127,11 +1127,13 @@ function go(index, step = 0) {
   // Going back (Previous, the strip, a voice jump) remembers the slide the lecture had reached, so one return
   // key brings it back. The anchor holds while the lecturer walks forward and is dropped once they catch up.
   const held = returnStack.peek();
-  const jumped = index < state.index || index > state.index + 1;
-  // A jump forward keeps its way back until the lecturer returns to that slide.
-  const anchor = held
-    ? ((held.index > state.index ? index < held.index : index !== held.index) ? held : null)
-    : (jumped ? captureStageState() : null);
+  // Behind the lecture: hold the slide it had reached until the lecturer catches up. Otherwise a backward move or
+  // a jump forward remembers the slide being left, until the lecturer comes back to it.
+  let anchor;
+  if (held && held.index > state.index) anchor = index < held.index ? held : null;
+  else if (index < state.index - 1) anchor = captureStageState();
+  else if (held) anchor = index !== held.index ? held : null;
+  else anchor = index < state.index || index > state.index + 1 ? captureStageState() : null;
   resumeLecture();
   state.main = index; // A normal slide change updates the safe return anchor.
   showSlide(index, step);
