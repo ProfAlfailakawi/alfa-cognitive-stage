@@ -14,6 +14,11 @@ contextBridge.exposeInMainWorld("alfaDesktop", Object.freeze({
   swapDisplays: () => ipcRenderer.invoke("alfa:swap-displays"),
   openNotes: () => ipcRenderer.invoke("alfa:open-notes"),
   openInChrome: () => ipcRenderer.invoke("alfa:open-in-chrome"),
+  speech: Object.freeze({
+    start: (session, lang) => ipcRenderer.invoke("alfa:speech-start", session, String(lang || "")),
+    stop: () => ipcRenderer.invoke("alfa:speech-stop"),
+    onEvent(callback) { ipcRenderer.on("alfa:speech-event", (_event, payload) => callback(payload)); },
+  }),
   onEvent(callback) {
     if (typeof callback !== "function") return () => {};
     const listener = (_event, payload) => callback(payload);

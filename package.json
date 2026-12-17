@@ -55,7 +55,7 @@
     "test:e2e-stress": "node tests/e2e-stress.mjs",
     "desktop": "node desktop/launch.mjs",
     "build:mac": "node desktop/build-mac.mjs",
-    "test:show": "node tests/presentation-engine.mjs && node tests/display-manager.mjs && node tests/desktop-live-status.mjs",
+    "test:show": "node tests/desktop-speech.mjs && node tests/presentation-engine.mjs && node tests/display-manager.mjs && node tests/desktop-live-status.mjs",
     "test:e2e-show": "node tests/e2e-show.mjs",
     "test:desktop": "node tests/desktop-electron.mjs"
   }

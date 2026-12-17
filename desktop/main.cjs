@@ -11,6 +11,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const dm = require("./display-manager.cjs");
 const mirroring = require("./mirroring.cjs");
+const { createSpeech } = require("./speech.cjs");
 const { statusView, statusIcon } = require("./live-status.cjs");
 
 const isMac = process.platform === "darwin";
@@ -403,6 +404,12 @@ function harden() {
 function fromConsole(event) {
   return state.consoleWin && event.sender.id === state.consoleWin.webContents.id && String(event.senderFrame?.url || "").startsWith(state.base + "/");
 }
+const speech = createSpeech({
+  helper: path.join(process.resourcesPath || "", "alfa-speech"),
+  send: (event) => { if (state.consoleWin && !state.consoleWin.isDestroyed()) state.consoleWin.webContents.send("alfa:speech-event", event); },
+});
+app.on("will-quit", () => speech.stop());
+
 function registerIpc() {
   const guard = (fn) => (event, ...args) => (fromConsole(event) ? fn(...args) : { ok: false, reason: "denied" });
   ipcMain.handle("alfa:list-displays", guard(() => ({ displays: displayList(), showing: state.showing, audienceDisplayId: state.audienceDisplayId })));
@@ -415,6 +422,8 @@ function registerIpc() {
     writeConfig({ audienceDisplayId: id });
     return state.showing ? startShow(id) : { ok: true };
   }));
+  ipcMain.handle("alfa:speech-start", guard((session, lang) => speech.start(session, lang)));
+  ipcMain.handle("alfa:speech-stop", guard(() => speech.stop()));
   ipcMain.handle("alfa:open-notes", guard(() => openNotes()));
   ipcMain.handle("alfa:open-in-chrome", guard(() => openInChrome()));
 }
@@ -429,7 +438,7 @@ function buildMenu() {
       { label: "تعرّف على الشاشات", click: () => identifyDisplays() },
       { label: "نافذة الملاحظات", accelerator: "CmdOrCtrl+Shift+N", click: () => openNotes() },
       { type: "separator" },
-      { label: "افتح لوحة المحاضر في Chrome (للأوامر الصوتية)", click: () => openInChrome() },
+      { label: "افتح لوحة المحاضر في Chrome (بديل)", click: () => openInChrome() },
     ] },
     { label: "تحرير", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
     { label: "عرض", submenu: [{ role: "reload", label: "إعادة تحميل اللوحة" }, { role: "togglefullscreen", label: "ملء الشاشة" }] },
