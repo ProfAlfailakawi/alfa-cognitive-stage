@@ -1131,7 +1131,7 @@ function go(index, step = 0) {
   // a jump forward remembers the slide being left, until the lecturer comes back to it.
   let anchor;
   if (held && held.index > state.index) anchor = index < held.index ? held : null;
-  else if (index < state.index - 1) anchor = captureStageState();
+  else if (index < state.index - 1 || index > state.index + 1) anchor = captureStageState(); // a new jump: return to where this one began
   else if (held) anchor = index !== held.index ? held : null;
   else anchor = index < state.index || index > state.index + 1 ? captureStageState() : null;
   resumeLecture();
