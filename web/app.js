@@ -1057,9 +1057,9 @@ async function fillLecturePicker() {
   const picker = document.getElementById("lecture-picker");
   const list = await fetch("/bundles/lectures.json").then((r) => r.json()).catch(() => []);
   if (!picker) return;
-  // With a single lecture there is nothing to choose; an empty pill is worse than none.
-  picker.hidden = list.length < 2;
-  if (list.length < 2) return;
+  // No lectures to list means no options: an empty pill is worse than none.
+  picker.hidden = !list.length;
+  if (!list.length) return;
   picker.replaceChildren();
   for (const item of list) {
     const option = document.createElement("option");
