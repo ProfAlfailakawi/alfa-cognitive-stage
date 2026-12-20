@@ -12,6 +12,7 @@ import { createServer as createSecureServer } from "node:https";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createVoteStore, VoteError } from "./votes.mjs";
+import { clientKey, createLimiter } from "./ratelimit.mjs";
 import { createLibrary, deleteBundle, LibraryError } from "./library.mjs";
 import { createQuestionBank, QuestionBankError } from "./question-bank.mjs";
 import { createNeuralEmbedder, EmbedError } from "./neural-embed.mjs";
@@ -164,6 +165,14 @@ function isAdmin(req) {
 
 function requireAdmin(req) {
   if (!isAdmin(req)) throw new VoteError("غير مصرح", 401);
+}
+
+const limiter = createLimiter();
+/** Guessing session codes: a few misses are normal (a typo), dozens from one address are not. */
+function guardCodeGuessing(req, code) {
+  const who = clientKey(req);
+  if (limiter.over(`miss|${who}`, 30)) throw new VoteError("محاولات كثيرة، انتظر قليلاً", 429);
+  if (!store.hasSession(code)) { limiter.hit(`miss|${who}`, 30, 300_000); }
 }
 
 function voterToken(req) {
@@ -334,6 +343,7 @@ async function handleApi(req, res, path) {
   }
   if (!code) throw new VoteError("غير موجود", 404);
   const upper = code.toUpperCase();
+  if (!isAdmin(req)) guardCodeGuessing(req, upper);
   if (!store.hasSession(upper)) throw new VoteError("الجلسة غير موجودة", 404);
 
   if (!action && req.method === "PUT") {
@@ -396,6 +406,12 @@ async function handleApi(req, res, path) {
       return sendJson(res, 200, store.unpublishReview(upper));
     }
   }
+  if (req.method !== "GET" || action === "state") {
+    // Student endpoints are the only ones a stranger can reach: count their requests per address.
+    if (["state", "vote", "words", "questions", "pulse"].includes(action) && !limiter.hit(`req|${clientKey(req)}`, Number(process.env.STUDENT_REQ_PER_MINUTE) || 900, 60_000)) {
+      throw new VoteError("طلبات كثيرة، انتظر قليلاً", 429);
+    }
+  }
   if (action === "state" && req.method === "GET") {
     return sendJson(res, 200, store.studentState(upper, voterToken(req)));
   }
@@ -405,7 +421,7 @@ async function handleApi(req, res, path) {
   }
   if (action === "vote" && req.method === "POST") {
     const body = await readBody(req);
-    const result = store.vote(upper, voterToken(req), body.option);
+    const result = store.vote(upper, voterToken(req), body.option, clientKey(req));
     return sendJson(res, 200, { ok: true, ...result });
   }
   if (action === "presenter" && req.method === "GET") {

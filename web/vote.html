@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>التصويت</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css" />
   <style>
     .vote { max-width: 520px; margin: 0 auto; padding: 1.25rem; display: grid; gap: 1rem; min-height: 100vh; min-height: 100dvh; padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); align-content: start; }
@@ -23,6 +24,7 @@
   <main class="vote" id="app">
     <p class="status" id="status">جارٍ الاتصال…</p>
   </main>
+  <div id="theme-slot"></div>
   <section class="vote" aria-label="كيف تسير المحاضرة معك">
     <div id="pulse" style="display:flex;gap:.6rem">
       <button type="button" class="opt" id="pulse-got" style="flex:1;text-align:center">فاهم</button>

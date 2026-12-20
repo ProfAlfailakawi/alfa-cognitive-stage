@@ -1,7 +1,7 @@
 // Voting store: sessions, polls, votes. Votes are keyed by a random per-device
 // token (not an identity). State is saved to a JSON file so a restart keeps results.
 import { randomBytes, randomInt } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { moderate, wordKey } from "../web/moderation.js";
 
@@ -9,6 +9,8 @@ const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
 const MAX_OPTIONS = 6;
 const MAX_TEXT = 200;
 const MAX_VOTERS = 1000;
+const MAX_TOKENS_PER_ADDRESS = Number(process.env.VOTE_MAX_PER_ADDRESS) || 400; // one address, one poll
+const MAX_VOTES_PER_MINUTE = Number(process.env.VOTE_MAX_PER_MINUTE) || 1200; // one session, any address
 const MAX_PENDING_QUESTIONS = 100;
 const OPEN_QUESTION_LIMIT = 280;
 const QUESTION_COOLDOWN_MS = 30000;
@@ -41,8 +43,9 @@ export function createVoteStore({ file = null } = {}) {
       pulseSlides: s.pulseSlides, questionSlides: s.questionSlides, review: s.review || null,
     }]));
     const tmp = `${file}.tmp`;
-    writeFileSync(tmp, JSON.stringify(data));
+    writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
     renameSync(tmp, file);
+    try { chmodSync(file, 0o600); } catch {}
   }
 
   let loaded = null;
@@ -208,7 +211,8 @@ export function createVoteStore({ file = null } = {}) {
     return p;
   }
 
-  function vote(code, token, optionIndex) {
+  /** `source` (a client address) is optional; with it, one address cannot stuff the ballot with fresh device tokens. */
+  function vote(code, token, optionIndex, source) {
     const s = session(code);
     if (typeof token !== "string" || !/^[a-f0-9]{24,64}$/.test(token)) throw new VoteError("رمز الجهاز غير صالح");
     const p = s.polls.find((x) => x.status === "open");
@@ -220,6 +224,21 @@ export function createVoteStore({ file = null } = {}) {
     const already = Object.prototype.hasOwnProperty.call(p.votes, token);
     if (already && !p.allowChange) throw new VoteError("تم تسجيل إجابتك مسبقاً", 409);
     if (!already && Object.keys(p.votes).length >= MAX_VOTERS) throw new VoteError("وصل التصويت إلى الحد الأقصى", 429);
+    if (source && !already) {
+      // A classroom can share one address behind Wi-Fi, so the caps are generous but finite.
+      const mine = (s.ipVoters ||= new Map());
+      const key = `${p.id}|${source}`;
+      const seen = mine.get(key) || new Set();
+      if (!seen.has(token)) {
+        if (seen.size >= MAX_TOKENS_PER_ADDRESS) throw new VoteError("وصل هذا الاتصال إلى الحد الأقصى للأصوات", 429);
+        const t = Date.now();
+        s.recentVotes = (s.recentVotes || []).filter((x) => t - x < 60_000);
+        if (s.recentVotes.length >= MAX_VOTES_PER_MINUTE) throw new VoteError("ازدحام في التصويت، أعد المحاولة بعد لحظة", 429);
+        s.recentVotes.push(t);
+        seen.add(token);
+        mine.set(key, seen);
+      }
+    }
     const last = s.lastVoteAt.get(token) || 0;
     if (Date.now() - last < 500) throw new VoteError("انتظر لحظة ثم أعد المحاولة", 429);
     s.lastVoteAt.set(token, Date.now());

@@ -437,6 +437,7 @@ function renderPresenter() {
         <h2 class="sr-only">أدوات المحاضر</h2><h3 class="sr-only">الأقسام</h3>
         <div class="side-next"><div class="label">الشريحة التالية</div><div class="next" id="next-thumb"></div></div>
         <div id="lecture-import-mount"></div>
+        ${globalThis.__alfaGuest ? "" : '<div class="guest-entry"><span>مضيف آخر؟ وضع الضيف لا يحفظ شيئاً من ذاكرتك في هذا المتصفح.</span><br><button type="button" id="enter-guest">وضع الضيف</button></div>'}
         <div id="library-mount"></div>
         <div id="insight-mount"></div>
         <div id="field-mount"></div>
@@ -589,6 +590,7 @@ ${DEV ? `<form class="info-form" id="info-form" hidden>
   showSlide(state.index);
   setupDirector();
   setupSceneTheme();
+  document.getElementById("enter-guest")?.addEventListener("click", () => { const u = new URL(location.href); u.searchParams.set("guest", "1"); location.href = u.href; });
   mountImportPanel(document.getElementById("lecture-import-mount"));
   mountLibraryPanel(document.getElementById("library-mount"), {
     getToken: directorAdminToken, getBundle: () => state.bundle, getManifest: () => state.manifest, sessionLog,
@@ -638,6 +640,7 @@ ${DEV ? `<form class="info-form" id="info-form" hidden>
   });
   setInterval(() => { if (role === "presenter") resumeStore.save(captureStageState()); }, 2500);
   if (globalThis.__alfaGuest) document.body.append(Object.assign(document.createElement("div"), { className: "guest-badge", id: "guest-badge", textContent: "وضع الضيف: لا يُحفظ شيء في هذا المتصفح" }));
+  if (globalThis.__alfaGuest) { const out = Object.assign(document.createElement("button"), { type: "button", textContent: "خروج" }); out.onclick = () => { const u = new URL(location.href); u.searchParams.delete("guest"); location.href = u.href; }; document.getElementById("guest-badge")?.append(out); }
   renderReadiness();
   setupPlannedClock();
 }
@@ -1053,7 +1056,10 @@ function renderPresenterPanels() {
 async function fillLecturePicker() {
   const picker = document.getElementById("lecture-picker");
   const list = await fetch("/bundles/lectures.json").then((r) => r.json()).catch(() => []);
-  if (!picker || !list.length) return;
+  if (!picker) return;
+  // With a single lecture there is nothing to choose; an empty pill is worse than none.
+  picker.hidden = list.length < 2;
+  if (list.length < 2) return;
   picker.replaceChildren();
   for (const item of list) {
     const option = document.createElement("option");

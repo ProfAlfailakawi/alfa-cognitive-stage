@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>مراجعة المحاضرة</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css" />
   <style>
     .review { max-width: 560px; margin: 0 auto; padding: 1.25rem; display: grid; gap: 1.1rem; align-content: start; min-height: 100vh; min-height: 100dvh; padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); }
@@ -17,6 +18,7 @@
 <body>
   <header class="sr-only"><h1>مراجعة المحاضرة</h1></header>
   <main class="review" id="app"><p class="tag loading" role="status">جارٍ التحميل…</p></main>
+  <div id="theme-slot"></div>
   <script src="review.js" type="module"></script>
 <script src="/orbit-sensor.js" async></script>
 </body>

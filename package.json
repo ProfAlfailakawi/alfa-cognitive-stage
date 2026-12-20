@@ -8,7 +8,7 @@
     "start": "node server/server.mjs",
     "test:e2e": "node tests/e2e.mjs",
     "test:build": "ALFA_NATIVE_POWERPOINT=0 python3 -m unittest discover -s tools -p 'test_*.py'",
-    "test:vote": "node tests/vote.mjs",
+    "test:vote": "node tests/vote.mjs && node tests/vote-limits.mjs",
     "test:living": "node tests/living-intelligence.mjs && node tests/cognitive-quality.mjs && node tests/pulse-linked.mjs",
     "test:e2e-living": "node tests/e2e-living.mjs",
     "test:infographic": "node tests/infographic.mjs && node tests/scene-themes.mjs && node tests/scene-worlds.mjs && node tests/visual-quality.mjs && node tests/visual-floor.mjs",
