@@ -1,7 +1,7 @@
 // Durable lecturer-approved scene library, stored locally next to vote data.
 // This works without a model/API and persists across browser profiles and server restarts.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { validateSpec } from "../web/infographic.js";
 
@@ -32,8 +32,9 @@ export function createSceneStore({ file = null } = {}) {
     mkdirSync(dirname(file), { recursive: true });
     const target = Object.fromEntries(state);
     const tmp = file + ".tmp";
-    writeFileSync(tmp, JSON.stringify(target));
+    writeFileSync(tmp, JSON.stringify(target), { mode: 0o600 });
     renameSync(tmp, file);
+    try { chmodSync(file, 0o600); } catch {}
   }
   function list(bundle) {
     verifyBundle(bundle);
