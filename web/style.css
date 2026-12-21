@@ -24,7 +24,7 @@
   --ember: #8f5a28;
   --wash: #f4f5f3;
   --hair: rgba(21, 22, 26, 0.09);
-  color-scheme: light;
+  color-scheme: only light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
