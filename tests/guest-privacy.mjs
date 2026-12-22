@@ -75,5 +75,9 @@ try {
   assert.equal((await student(kept, "state")).status, 404);
   assert.deepEqual((await (await page(true).signIn()).get("/api/sessions")).json.sessions, []);
   assert.equal((await host.get("/api/admin/check")).status, 200, "the lecturer's page keeps working");
+  // The Mac app's notes window follows the presenter page, whichever way it is opened.
+  const desktop = readFileSync(join(root, "desktop/main.cjs"), "utf8");
+  assert.match(desktop, /guest = await guestPresenting\(\)/);
+  assert.match(desktop, /relay=1\$\{guest \? "&guest=1" : ""\}/);
   console.log("guest-privacy ok");
 } finally { server.kill(); rmSync(dir, { recursive: true, force: true }); }

@@ -301,14 +301,24 @@ function identifyDisplays() {
   return list;
 }
 
-function openNotes() {
+/** Is a guest presenting ("وضع الضيف")? The presenter page itself knows; its address may no longer say it. */
+async function guestPresenting() {
+  const win = state.consoleWin;
+  if (!win || win.isDestroyed()) return false;
+  return win.webContents.executeJavaScript("window.__alfaGuest === true");
+}
+
+async function openNotes() {
+  // The notes window follows the presenter: a guest gets a guest's window, without the owner's notes. No answer, no window.
+  let guest;
+  try { guest = await guestPresenting(); } catch { return { ok: false }; }
   if (state.notesWin && !state.notesWin.isDestroyed()) { state.notesWin.focus(); return { ok: true }; }
   const d = consoleDisplay(); const wa = d.workArea || d.bounds;
   state.notesWin = new BrowserWindow({
     x: wa.x + Math.round(wa.width * 0.55), y: wa.y + 40, width: Math.round(wa.width * 0.42), height: Math.round(wa.height * 0.8),
     title: "ALFA — الملاحظات", backgroundColor: "#0c171b", webPreferences: secure(),
   });
-  const q = state.bundle ? `bundle=${encodeURIComponent(state.bundle)}&relay=1` : "relay=1";
+  const q = `${state.bundle ? `bundle=${encodeURIComponent(state.bundle)}&` : ""}relay=1${guest ? "&guest=1" : ""}`;
   state.notesWin.loadURL(`${state.base}/?${q}#notes`);
   state.notesWin.on("closed", () => { state.notesWin = null; });
   return { ok: true };

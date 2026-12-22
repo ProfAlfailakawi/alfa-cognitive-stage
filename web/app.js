@@ -957,8 +957,6 @@ function setupShowControls() {
   });
   document.getElementById("swap-displays")?.addEventListener("click", () => (DESKTOP ? window.alfaDesktop.swapDisplays() : engineControl("swap")));
   document.getElementById("show-tools")?.addEventListener("click", () => setShowTools(!document.body.classList.contains("show-tools")));
-  // A notes window opened by the Mac app does not know that a guest is presenting, so a guest there reads the panel only.
-  if (globalThis.__alfaGuest && DESKTOP) document.getElementById("open-notes")?.remove();
   document.getElementById("open-notes")?.addEventListener("click", () => {
     if (DESKTOP) window.alfaDesktop.openNotes();
     else window.open(`${location.pathname}?bundle=${state.bundle}${globalThis.__alfaGuest ? "&guest=1" : ""}#notes`, "alfa-notes", "popup,width=720,height=820");
