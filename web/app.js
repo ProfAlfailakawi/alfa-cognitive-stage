@@ -439,7 +439,6 @@ function renderPresenter() {
         <h2 class="sr-only">أدوات المحاضر</h2><h3 class="sr-only">الأقسام</h3>
         <div class="side-next"><div class="label">الشريحة التالية</div><div class="next" id="next-thumb"></div></div>
         <div id="lecture-import-mount"></div>
-        ${globalThis.__alfaGuest ? "" : '<div class="guest-entry"><span>محاضر آخر على جهازك؟ في وضع الضيف لا تصله ملاحظاتك ولا مشاهدك ولا تصويتاتك المحفوظة.</span><br><button type="button" id="enter-guest">وضع الضيف</button></div>'}
         <div id="library-mount"></div>
         <div id="insight-mount"></div>
         <div id="field-mount"></div>
@@ -526,6 +525,7 @@ ${DEV ? `<form class="info-form" id="info-form" hidden>
             </div>
           </details>
         </section>
+        ${globalThis.__alfaGuest ? "" : '<div class="guest-entry"><span>محاضر آخر على جهازك؟ في وضع الضيف لا تصله ملاحظاتك ولا مشاهدك ولا تصويتاتك المحفوظة.</span><br><button type="button" id="enter-guest">وضع الضيف</button></div>'}
         <div class="notes-label"><div class="label">ملاحظات المحاضر</div>
           <div class="notes-size"><button id="open-notes" type="button" aria-label="افتح الملاحظات في نافذة مستقلة" title="نافذة مستقلة">⧉</button><button id="notes-smaller" type="button" aria-label="تصغير خط الملاحظات">أ−</button><button id="notes-bigger" type="button" aria-label="تكبير خط الملاحظات">أ+</button></div></div>
         <div class="notes" id="notes"></div>
@@ -641,7 +641,7 @@ ${DEV ? `<form class="info-form" id="info-form" hidden>
     },
   });
   setInterval(() => { if (role === "presenter") resumeStore.save(captureStageState()); }, 2500);
-  if (globalThis.__alfaGuest) document.body.append(Object.assign(document.createElement("div"), { className: "guest-badge", id: "guest-badge", textContent: "وضع الضيف: لا يُحفظ شيء في هذا المتصفح" }));
+  if (globalThis.__alfaGuest) document.querySelector(".presenter .clock-box").before(Object.assign(document.createElement("div"), { className: "guest-badge", id: "guest-badge", innerHTML: "<span>وضع الضيف<span class=\"guest-more\">: لا يُحفظ شيء في هذا المتصفح</span></span>" }));
   if (globalThis.__alfaGuest) { const out = Object.assign(document.createElement("button"), { type: "button", textContent: "خروج" }); out.onclick = () => switchGuest(false); document.getElementById("guest-badge")?.append(out); }
   renderReadiness();
   setupPlannedClock();

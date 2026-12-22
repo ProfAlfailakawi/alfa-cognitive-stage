@@ -173,6 +173,11 @@ try {
     await ctx.addInitScript(FAKE);
     const page = await newPresenter(ctx, `${base}/?guest=1&dev=1#presenter`);
     check("guest mode is announced", await page.locator("#guest-badge").isVisible());
+    check("the guest badge sits in the bar and covers no slide, key or field", await page.evaluate(() => {
+      const g = document.querySelector(".presenter .bar #guest-badge").getBoundingClientRect();
+      return [...document.querySelectorAll(".film-item, .presenter button, .presenter select, .presenter summary")].filter((e) => !e.closest("#guest-badge"))
+        .map((e) => e.getBoundingClientRect()).every((r) => !r.width || r.right <= g.left || r.left >= g.right || r.bottom <= g.top || r.top >= g.bottom);
+    }));
     await page.keyboard.press("ArrowRight"); await page.waitForTimeout(300);
     await page.keyboard.press("ArrowRight"); await page.waitForTimeout(3200);
     await page.click("#director-start");
