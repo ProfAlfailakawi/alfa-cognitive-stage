@@ -50,6 +50,10 @@ try {
     phones.push(page);
   }
   for (const p of phones) await p.waitForSelector("#word-form");
+  check("the theme picker is last on the student page", await phones[0].evaluate(() => {
+    const top = (s) => document.querySelector(s).getBoundingClientRect().top;
+    return top(".theme-picker") > top("#ask-lecturer") && top("#ask-lecturer") > top("#pulse");
+  }));
   await phones[0].locator(".word-input").nth(0).fill("شغف");
   await phones[0].locator(".word-input").nth(1).fill("هدف");
   await phones[0].locator(".word-input").nth(2).fill("99887766");

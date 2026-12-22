@@ -13,7 +13,7 @@ export class QuestionBankError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
 
-export function createQuestionBank({ file }) {
+export function createQuestionBank({ file = null } = {}) {
   let data = { version: 1, items: [] };
   if (file && existsSync(file)) {
     try {

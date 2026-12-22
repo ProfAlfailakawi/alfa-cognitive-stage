@@ -19,6 +19,12 @@ export function audienceManifest(manifest) {
   return { ...rest, slides: manifest.slides.map(({ notes: _notes, text: _text, ...slide }) => slide) };
 }
 
+/** The same lecture for a guest presenting from this machine: everything but the owner's notes. */
+export function guestManifest(manifest) {
+  const { notes: _n, ...rest } = manifest;
+  return { ...rest, notesWithheld: true, slides: (manifest.slides || []).map(({ notes: _notes, ...slide }) => slide) };
+}
+
 export function createShowRoutes({ bundlesRoot, now, heartbeatMs = 5000 } = {}) {
   const engine = createPresentationEngine({ now });
   const viewers = new Map([["audience", new Set()], ["notes", new Set()], ["host", new Set()]]);

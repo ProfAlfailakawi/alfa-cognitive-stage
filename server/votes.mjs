@@ -211,6 +211,22 @@ export function createVoteStore({ file = null } = {}) {
     return p;
   }
 
+  /** A classroom can share one address behind Wi-Fi, so the caps on new devices are generous but finite. */
+  function admitDevice(s, p, token, source) {
+    if (!source) return;
+    const mine = (s.ipVoters ||= new Map());
+    const key = `${p.id}|${source}`;
+    const seen = mine.get(key) || new Set();
+    if (seen.has(token)) return;
+    if (seen.size >= MAX_TOKENS_PER_ADDRESS) throw new VoteError("وصل هذا الاتصال إلى الحد الأقصى للأصوات", 429);
+    const t = Date.now();
+    s.recentVotes = (s.recentVotes || []).filter((x) => t - x < 60_000);
+    if (s.recentVotes.length >= MAX_VOTES_PER_MINUTE) throw new VoteError("ازدحام في التصويت، أعد المحاولة بعد لحظة", 429);
+    s.recentVotes.push(t);
+    seen.add(token);
+    mine.set(key, seen);
+  }
+
   /** `source` (a client address) is optional; with it, one address cannot stuff the ballot with fresh device tokens. */
   function vote(code, token, optionIndex, source) {
     const s = session(code);
@@ -224,21 +240,7 @@ export function createVoteStore({ file = null } = {}) {
     const already = Object.prototype.hasOwnProperty.call(p.votes, token);
     if (already && !p.allowChange) throw new VoteError("تم تسجيل إجابتك مسبقاً", 409);
     if (!already && Object.keys(p.votes).length >= MAX_VOTERS) throw new VoteError("وصل التصويت إلى الحد الأقصى", 429);
-    if (source && !already) {
-      // A classroom can share one address behind Wi-Fi, so the caps are generous but finite.
-      const mine = (s.ipVoters ||= new Map());
-      const key = `${p.id}|${source}`;
-      const seen = mine.get(key) || new Set();
-      if (!seen.has(token)) {
-        if (seen.size >= MAX_TOKENS_PER_ADDRESS) throw new VoteError("وصل هذا الاتصال إلى الحد الأقصى للأصوات", 429);
-        const t = Date.now();
-        s.recentVotes = (s.recentVotes || []).filter((x) => t - x < 60_000);
-        if (s.recentVotes.length >= MAX_VOTES_PER_MINUTE) throw new VoteError("ازدحام في التصويت، أعد المحاولة بعد لحظة", 429);
-        s.recentVotes.push(t);
-        seen.add(token);
-        mine.set(key, seen);
-      }
-    }
+    if (!already) admitDevice(s, p, token, source);
     const last = s.lastVoteAt.get(token) || 0;
     if (Date.now() - last < 500) throw new VoteError("انتظر لحظة ثم أعد المحاولة", 429);
     s.lastVoteAt.set(token, Date.now());
@@ -346,7 +348,7 @@ export function createVoteStore({ file = null } = {}) {
   }
 
   // Word cloud: students send up to three single words; only aggregate counts are kept.
-  function submitWords(code, token, input) {
+  function submitWords(code, token, input, source) {
     const s = session(code);
     if (typeof token !== "string" || !/^[a-f0-9]{24,64}$/.test(token)) throw new VoteError("رمز الجهاز غير صالح");
     const p = s.polls.find((x) => x.status === "open");
@@ -356,6 +358,7 @@ export function createVoteStore({ file = null } = {}) {
     const key = p.id + ":" + token;
     const used = s.wordDevices.get(key) || 0;
     if (used + list.length > MAX_WORDS_PER_DEVICE) throw new VoteError("بلغت الحد الأقصى من الكلمات (3)", 409);
+    admitDevice(s, p, token, source);
     let accepted = 0, rejected = 0;
     for (const entry of list) {
       const display = clean(entry, 24);
