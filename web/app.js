@@ -362,7 +362,7 @@ function updateNotesView() {
   const slide = state.slides[notesIndex - 1];
   if (!slide) return;
   document.getElementById("nv-meta").textContent = `الشريحة ${notesIndex} من ${state.count}`;
-  document.getElementById("nv-text").textContent = slide.notes || "لا توجد ملاحظات لهذه الشريحة.";
+  document.getElementById("nv-text").textContent = slide.notes || noNotesText();
   document.getElementById("nv-text").scrollTop = 0;
   const current = document.getElementById("nv-current"), next = document.getElementById("nv-next");
   current.src = `/bundles/${state.bundle}/${slide.image}`;
@@ -370,7 +370,9 @@ function updateNotesView() {
   next.hidden = !after;
   if (after) next.src = `/bundles/${state.bundle}/${after.image}`;
 }
+const noNotesText = () => (state.manifest?.notesWithheld ? "ملاحظات صاحب الجهاز لا تظهر في وضع الضيف." : "لا توجد ملاحظات لهذه الشريحة.");
 function followForNotes(m) {
+  if (m?.type === "close-notes") { window.close(); return; }
   if (!m || !["slide", "restore", "snapshot", "step"].includes(m.type)) return;
   if (m.bundle && m.bundle !== state.bundle) { location.replace(`/?bundle=${encodeURIComponent(m.bundle)}${RELAY ? "&relay=1" : ""}#notes`); return; }
   if (!Number.isInteger(m.index) || m.index < 1 || m.index > state.count || m.index === notesIndex) return;
@@ -437,7 +439,7 @@ function renderPresenter() {
         <h2 class="sr-only">أدوات المحاضر</h2><h3 class="sr-only">الأقسام</h3>
         <div class="side-next"><div class="label">الشريحة التالية</div><div class="next" id="next-thumb"></div></div>
         <div id="lecture-import-mount"></div>
-        ${globalThis.__alfaGuest ? "" : '<div class="guest-entry"><span>مضيف آخر؟ وضع الضيف لا يحفظ شيئاً من ذاكرتك في هذا المتصفح.</span><br><button type="button" id="enter-guest">وضع الضيف</button></div>'}
+        ${globalThis.__alfaGuest ? "" : '<div class="guest-entry"><span>محاضر آخر على جهازك؟ في وضع الضيف لا تصله ملاحظاتك ولا مشاهدك ولا تصويتاتك المحفوظة.</span><br><button type="button" id="enter-guest">وضع الضيف</button></div>'}
         <div id="library-mount"></div>
         <div id="insight-mount"></div>
         <div id="field-mount"></div>
@@ -590,7 +592,7 @@ ${DEV ? `<form class="info-form" id="info-form" hidden>
   showSlide(state.index);
   setupDirector();
   setupSceneTheme();
-  document.getElementById("enter-guest")?.addEventListener("click", () => { const u = new URL(location.href); u.searchParams.set("guest", "1"); location.href = u.href; });
+  document.getElementById("enter-guest")?.addEventListener("click", () => switchGuest(true));
   mountImportPanel(document.getElementById("lecture-import-mount"));
   mountLibraryPanel(document.getElementById("library-mount"), {
     getToken: directorAdminToken, getBundle: () => state.bundle, getManifest: () => state.manifest, sessionLog,
@@ -640,7 +642,7 @@ ${DEV ? `<form class="info-form" id="info-form" hidden>
   });
   setInterval(() => { if (role === "presenter") resumeStore.save(captureStageState()); }, 2500);
   if (globalThis.__alfaGuest) document.body.append(Object.assign(document.createElement("div"), { className: "guest-badge", id: "guest-badge", textContent: "وضع الضيف: لا يُحفظ شيء في هذا المتصفح" }));
-  if (globalThis.__alfaGuest) { const out = Object.assign(document.createElement("button"), { type: "button", textContent: "خروج" }); out.onclick = () => { const u = new URL(location.href); u.searchParams.delete("guest"); location.href = u.href; }; document.getElementById("guest-badge")?.append(out); }
+  if (globalThis.__alfaGuest) { const out = Object.assign(document.createElement("button"), { type: "button", textContent: "خروج" }); out.onclick = () => switchGuest(false); document.getElementById("guest-badge")?.append(out); }
   renderReadiness();
   setupPlannedClock();
 }
@@ -955,9 +957,11 @@ function setupShowControls() {
   });
   document.getElementById("swap-displays")?.addEventListener("click", () => (DESKTOP ? window.alfaDesktop.swapDisplays() : engineControl("swap")));
   document.getElementById("show-tools")?.addEventListener("click", () => setShowTools(!document.body.classList.contains("show-tools")));
+  // A notes window opened by the Mac app does not know that a guest is presenting, so a guest there reads the panel only.
+  if (globalThis.__alfaGuest && DESKTOP) document.getElementById("open-notes")?.remove();
   document.getElementById("open-notes")?.addEventListener("click", () => {
     if (DESKTOP) window.alfaDesktop.openNotes();
-    else window.open(`${location.pathname}?bundle=${state.bundle}#notes`, "alfa-notes", "popup,width=720,height=820");
+    else window.open(`${location.pathname}?bundle=${state.bundle}${globalThis.__alfaGuest ? "&guest=1" : ""}#notes`, "alfa-notes", "popup,width=720,height=820");
   });
   if (!DESKTOP) return;
   window.alfaDesktop.onEvent((event) => {
@@ -1038,7 +1042,7 @@ function renderPresenterPanels() {
   const meta = document.getElementById("meta");
   if (meta) meta.textContent = `الشريحة ${state.index} من ${state.count}`;
   const notes = document.getElementById("notes");
-  if (notes) notes.textContent = slide.notes || "لا توجد ملاحظات لهذه الشريحة.";
+  if (notes) notes.textContent = slide.notes || noNotesText();
   const steps = buildSteps(slide);
   if (steps && meta) meta.textContent += ` — حركة ${state.step} من ${steps.length - 1}`;
   markFilmstrip();
@@ -1271,6 +1275,14 @@ async function suggestSlide(utterance) {
   recorder?.note("slidehint");
   clearTimeout(slideHintTimer);
   slideHintTimer = setTimeout(hideSlideHint, 15000);
+}
+/** Into or out of guest mode. The server forgets the last guest either way, and the notes window closes with the owner's page. */
+async function switchGuest(on) {
+  send({ type: "close-notes" });
+  await fetch("/api/guest/reset", { method: "POST", headers: { "X-Admin-Token": directorAdminToken() } }).catch(() => {});
+  const u = new URL(location.href);
+  u.searchParams.set("guest", on ? "1" : "0");
+  location.href = u.href;
 }
 function directorAdminToken() {
   return document.getElementById("director-admin-token")?.value.trim() ||

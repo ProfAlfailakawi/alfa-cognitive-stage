@@ -509,7 +509,7 @@ export function mountLivingIntelligence(mount, context) {
         btn(item, "اعرض التذكير", () => safeProject({ kind:"bridge", title:"تذكّر من المحاضرة السابقة",
           lecture: hit.lecture, fromSlide: hit.slide, excerpt: hit.excerpt }));
         btn(item, "افتح الشريحة الأصلية في نافذة مستقلة", () =>
-          window.open("/?bundle=" + encodeURIComponent(hit.bundle) + "&start=" + hit.slide,
+          window.open("/?bundle=" + encodeURIComponent(hit.bundle) + "&start=" + hit.slide + (globalThis.__alfaGuest ? "&guest=1" : ""),
             "alfa-reference-" + hit.bundle, "noopener"));
         results.append(item);
       }

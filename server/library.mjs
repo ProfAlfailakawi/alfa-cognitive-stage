@@ -14,7 +14,7 @@ export class LibraryError extends Error {
 
 export function createLibrary({ file, bundlesRoot, now = () => Date.now() }) {
   let data = { version: 1, courses: [], sections: [], lectures: {} };
-  if (existsSync(file)) {
+  if (file && existsSync(file)) {
     try {
       const parsed = JSON.parse(readFileSync(file, "utf8"));
       if (parsed?.version === 1 && Array.isArray(parsed.courses) && Array.isArray(parsed.sections) &&
@@ -23,6 +23,7 @@ export function createLibrary({ file, bundlesRoot, now = () => Date.now() }) {
     } catch { throw new LibraryError("ملف مكتبة المقررات تالف؛ لم يُكتب عليه", 500); }
   }
   const save = () => {
+    if (!file) return;
     mkdirSync(dirname(file), { recursive: true });
     const tmp = file + ".tmp";
     writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });

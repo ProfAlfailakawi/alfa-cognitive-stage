@@ -184,6 +184,40 @@ try {
     check("nothing from the guest session reaches the browser's real storage", real.length === 0, real.join(","));
     await ctx.close();
   }
+  // ======== the lecturer hands the machine to a guest, and takes it back ========
+  {
+    const NOTE = "ملاحظة خاصة بالمحاضر";
+    const file = join(bundles, A, "manifest.json"), m = JSON.parse(readFileSync(file, "utf8"));
+    m.slides.forEach((s) => { s.notes = NOTE; });
+    writeFileSync(file, JSON.stringify(m));
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
+    const notesWindow = async (page) => { const [w] = await Promise.all([page.waitForEvent("popup"), page.click("#open-notes")]); await w.waitForSelector("#nv-text"); return w; };
+    const page = await newPresenter(ctx, `${base}/?bundle=${A}&dev=1#presenter`);
+    check("the lecturer reads the notes", (await page.textContent("#notes")).includes(NOTE));
+    const own = await notesWindow(page);
+    check("also in the notes window", (await own.textContent("#nv-text")).includes(NOTE));
+    const received = [], tokens = new Set();
+    ctx.on("response", async (r) => { if (/manifest\.json|local-token/.test(r.url())) { const t = await r.text().catch(() => ""); received.push(t); if (r.url().endsWith("local-token")) tokens.add(t); } });
+    const closed = own.waitForEvent("close", { timeout: 8000 }).then(() => true, () => false);
+    await page.evaluate(() => document.getElementById("enter-guest").click());
+    await page.waitForSelector("#guest-badge", { timeout: 15000 });
+    check("the lecturer's notes window closes when a guest takes over", await closed);
+    check("a guest is told why there are no notes", (await page.textContent("#notes")).includes("لا تظهر في وضع الضيف"), await page.textContent("#notes"));
+    const theirs = await notesWindow(page);
+    check("the guest's notes window has none either", (await theirs.textContent("#nv-text")).includes("لا تظهر في وضع الضيف"), await theirs.textContent("#nv-text"));
+    await page.goto(`${base}/?bundle=${B}&dev=1#presenter`); await page.waitForSelector("#field-drawer");
+    check("opening another lecture keeps the guest a guest", await page.locator("#guest-badge").isVisible());
+    await page.goto(`${base}/?bundle=${A}&dev=1#presenter`); await page.waitForSelector("#field-drawer"); await page.waitForTimeout(500);
+    check("no answer to a guest's page carried the notes", received.length > 3 && received.every((t) => !t.includes(NOTE)), "answers: " + received.length);
+    check("and its token is not the lecturer's", tokens.size > 0 && [...tokens].every((t) => !t.includes(ADMIN)), "tokens: " + tokens.size);
+    const votes = await page.evaluate(() => { const f = document.querySelector("iframe[src*='vote-admin']"); return f ? f.contentWindow.__alfaGuest === true : null; });
+    check("the voting console inside the page is the guest's too", votes !== false, String(votes));
+    await page.evaluate(() => [...document.querySelectorAll("#guest-badge button")].at(-1).click());
+    await page.waitForSelector("#enter-guest", { state: "attached", timeout: 15000 });
+    await page.waitForFunction((n) => document.getElementById("notes")?.textContent.includes(n), NOTE, { timeout: 8000 });
+    check("leaving guest mode gives the lecturer the notes back", !(await page.locator("#guest-badge").count()) && !page.url().includes("guest="), page.url());
+    await ctx.close();
+  }
 } catch (error) {
   console.log("FAIL  unexpected: " + (error.stack || error));
   failures.push("unexpected");

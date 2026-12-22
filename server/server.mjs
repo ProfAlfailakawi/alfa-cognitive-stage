@@ -9,14 +9,14 @@ import { importLecture, prerequisitesStatus } from "./lecture-import.mjs";
 import { createSceneStore, SceneStoreError } from "./scene-store.mjs";
 import { allowedLectureClient, requestOrigin, studentSurfaceAllows } from "./security.mjs";
 import { createServer as createSecureServer } from "node:https";
-import { extname, join, normalize, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createVoteStore, VoteError } from "./votes.mjs";
-import { clientKey, createLimiter } from "./ratelimit.mjs";
+import { clientKey, createStudentGuard } from "./ratelimit.mjs";
 import { createLibrary, deleteBundle, LibraryError } from "./library.mjs";
 import { createQuestionBank, QuestionBankError } from "./question-bank.mjs";
 import { createNeuralEmbedder, EmbedError } from "./neural-embed.mjs";
-import { createShowRoutes } from "./show-routes.mjs";
+import { createShowRoutes, guestManifest } from "./show-routes.mjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 try { loadEnvFile(join(root, ".env")); } catch (err) { if (err.code !== "ENOENT") throw err; }
@@ -24,16 +24,26 @@ const webRoot = join(root, "web");
 const bundlesRoot = resolve(process.env.ALFA_BUNDLES_DIR || join(root, "bundles"));
 const port = Number(process.env.PORT || 4173);
 const adminToken = process.env.ADMIN_TOKEN || randomBytes(16).toString("hex");
-const store = createVoteStore({ file: process.env.VOTES_FILE || join(root, "data", "votes.json") });
-const scenes = createSceneStore({ file: process.env.SCENES_FILE || join(root, "data", "scenes.json") });
 const show = createShowRoutes({ bundlesRoot });
-const library = createLibrary({ file: process.env.LIBRARY_FILE || join(root, "data", "library.json"), bundlesRoot });
-const bank = createQuestionBank({ file: process.env.QUESTION_BANK_FILE || join(root, "data", "question-bank.json") });
+// What the lecturer keeps on this machine: votes, approved scenes, course labels, kept questions.
+const own = {
+  store: createVoteStore({ file: process.env.VOTES_FILE || join(root, "data", "votes.json") }),
+  scenes: createSceneStore({ file: process.env.SCENES_FILE || join(root, "data", "scenes.json") }),
+  library: createLibrary({ file: process.env.LIBRARY_FILE || join(root, "data", "library.json"), bundlesRoot }),
+  bank: createQuestionBank({ file: process.env.QUESTION_BANK_FILE || join(root, "data", "question-bank.json") }),
+};
+// A guest presenting from the same machine ("وضع الضيف") has a separate set, in memory only, under a token of their own.
+// It never reads or changes the lecturer's, and it is gone when the guest leaves or the server stops.
+const newGuest = () => ({ token: randomBytes(16).toString("hex"), store: createVoteStore(), scenes: createSceneStore(),
+  library: createLibrary({ bundlesRoot }), bank: createQuestionBank(), lectures: new Map() });
+let guest = newGuest();
+/** web/guest.js puts this header on every request of a guest's page. */
+const fromGuestPage = (req) => req.headers["x-alfa-guest"] === "1";
 const embedder = createNeuralEmbedder({ dir: resolve(process.env.ALFA_EMBED_DIR || join(root, "data", "embedder")), model: process.env.ALFA_EMBED_MODEL || undefined });
 const MAX_BODY = 4096;
 const retentionDays = () => Math.max(1, Math.min(3650, Number(process.env.ALFA_RETENTION_DAYS) || 180));
 const tokenHours = () => Math.max(0, Math.min(720, Number(process.env.ALFA_VOTER_TOKEN_HOURS ?? 24)));
-const maintainVotes = () => { try { store.maintain({ retentionDays: retentionDays(), tokenHours: tokenHours() }); } catch (e) { console.error("votes maintenance:", e); } };
+const maintainVotes = () => { try { for (const { store } of [own, guest]) store.maintain({ retentionDays: retentionDays(), tokenHours: tokenHours() }); } catch (e) { console.error("votes maintenance:", e); } };
 maintainVotes();
 setInterval(maintainVotes, 60 * 60 * 1000).unref();
 
@@ -157,23 +167,21 @@ function readBody(req, maxBody = MAX_BODY) {
   });
 }
 
-function isAdmin(req) {
+const holds = (req, token) => {
   const given = Buffer.from(String(req.headers["x-admin-token"] || ""));
-  const expected = Buffer.from(adminToken);
+  const expected = Buffer.from(token);
   return given.length === expected.length && timingSafeEqual(given, expected);
-}
+};
+const isGuest = (req) => holds(req, guest.token);
+/** Whoever is presenting: the lecturer, or a guest with the guest's own data. */
+const isAdmin = (req) => holds(req, adminToken) || isGuest(req);
 
 function requireAdmin(req) {
   if (!isAdmin(req)) throw new VoteError("غير مصرح", 401);
 }
 
-const limiter = createLimiter();
-/** Guessing session codes: a few misses are normal (a typo), dozens from one address are not. */
-function guardCodeGuessing(req, code) {
-  const who = clientKey(req);
-  if (limiter.over(`miss|${who}`, 30)) throw new VoteError("محاولات كثيرة، انتظر قليلاً", 429);
-  if (!store.hasSession(code)) { limiter.hit(`miss|${who}`, 30, 300_000); }
-}
+const students = createStudentGuard({ perDevice: Number(process.env.STUDENT_REQ_PER_DEVICE) || undefined,
+  perNetwork: Number(process.env.STUDENT_REQ_PER_MINUTE) || undefined });
 
 function voterToken(req) {
   return String(req.headers["x-voter-token"] || "");
@@ -182,6 +190,9 @@ function voterToken(req) {
 async function handleApi(req, res, path) {
   const parts = path.split("/").filter(Boolean); // api, sessions, CODE, ...
   const [, resource, code, action, pollId, verb] = parts;
+  // The presenter works on their own data; a student's phone goes wherever its session code lives.
+  const { store, scenes, library, bank } = isGuest(req) ||
+    (resource === "sessions" && code && !isAdmin(req) && guest.store.hasSession(code.toUpperCase())) ? guest : own;
   if (resource === "memory" && code) {
     requireAdmin(req);
     try {
@@ -283,6 +294,7 @@ async function handleApi(req, res, path) {
   }
   if (resource === "lectures" && code && code !== "prerequisites" && code !== "import" && req.method === "DELETE") {
     requireAdmin(req);
+    if (isGuest(req) && !guest.lectures.get(code)) throw new VoteError("حذف محاضرات صاحب الجهاز غير متاح في وضع الضيف", 403);
     try {
       const result = deleteBundle(bundlesRoot, code);
       library.forget(code);
@@ -301,7 +313,10 @@ async function handleApi(req, res, path) {
   if (resource === "lectures" && code === "import" && req.method === "POST") {
     requireAdmin(req);
     try {
+      const before = await fs.readdir(bundlesRoot).catch(() => []);
       const lecture = await importLecture(req, { root, bundlesRoot });
+      // Their own file, so their own notes; and theirs to delete, unless the lecturer already had the same file here.
+      if (isGuest(req)) guest.lectures.set(lecture.id, guest.lectures.get(lecture.id) || !before.includes(lecture.id));
       return sendJson(res, 201, { ok: true, lecture });
     } catch (err) {
       // Upload errors are private to the lecturer; never expose command paths.
@@ -325,7 +340,13 @@ async function handleApi(req, res, path) {
     if (requestOrigin(req.socket.remoteAddress, req.headers) !== "local" || (site !== undefined && site !== "same-origin" && site !== "none")) {
       throw new VoteError("غير مصرح", 403);
     }
-    return sendJson(res, 200, { token: adminToken });
+    return sendJson(res, 200, { token: fromGuestPage(req) ? guest.token : adminToken });
+  }
+  // Entering and leaving guest mode both start a clean guest: nothing passes from one guest to the next.
+  if (resource === "guest" && code === "reset" && req.method === "POST") {
+    requireAdmin(req);
+    guest = newGuest();
+    return sendJson(res, 200, { ok: true });
   }
   if (resource === "admin" && code === "check" && req.method === "GET") {
     requireAdmin(req);
@@ -343,7 +364,11 @@ async function handleApi(req, res, path) {
   }
   if (!code) throw new VoteError("غير موجود", 404);
   const upper = code.toUpperCase();
-  if (!isAdmin(req)) guardCodeGuessing(req, upper);
+  if (!isAdmin(req)) {
+    // Student endpoints are the only ones a stranger can reach.
+    if (!students.request(req)) throw new VoteError("طلبات كثيرة، انتظر قليلاً", 429);
+    if (!students.code(req, upper, store.hasSession(upper))) throw new VoteError("محاولات كثيرة، انتظر قليلاً", 429);
+  }
   if (!store.hasSession(upper)) throw new VoteError("الجلسة غير موجودة", 404);
 
   if (!action && req.method === "PUT") {
@@ -406,18 +431,12 @@ async function handleApi(req, res, path) {
       return sendJson(res, 200, store.unpublishReview(upper));
     }
   }
-  if (req.method !== "GET" || action === "state") {
-    // Student endpoints are the only ones a stranger can reach: count their requests per address.
-    if (["state", "vote", "words", "questions", "pulse"].includes(action) && !limiter.hit(`req|${clientKey(req)}`, Number(process.env.STUDENT_REQ_PER_MINUTE) || 900, 60_000)) {
-      throw new VoteError("طلبات كثيرة، انتظر قليلاً", 429);
-    }
-  }
   if (action === "state" && req.method === "GET") {
     return sendJson(res, 200, store.studentState(upper, voterToken(req)));
   }
   if (action === "words" && req.method === "POST" && !pollId) {
     const body = await readBody(req);
-    return sendJson(res, 200, { ok: true, ...store.submitWords(upper, voterToken(req), body.words) });
+    return sendJson(res, 200, { ok: true, ...store.submitWords(upper, voterToken(req), body.words, clientKey(req)) });
   }
   if (action === "vote" && req.method === "POST") {
     const body = await readBody(req);
@@ -476,6 +495,10 @@ const handler = async (req, res) => {
     if (!ORBIT_ON && path === "/orbit-sensor.js") {
       res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-cache" });
       return res.end("/* ORBIT sensor disabled: start with ALFA_ORBIT=1 to enable it */");
+    }
+    // A guest's page gets the lecture without the owner's notes: they are taken out here, not hidden there.
+    if (isBundle && fromGuestPage(req) && basename(file).toLowerCase() === "manifest.json" && !guest.lectures.has(basename(dirname(file)))) {
+      return sendJson(res, 200, guestManifest(JSON.parse(await fs.readFile(file, "utf8"))));
     }
     await sendFile(req, res, file);
   } catch (err) {
